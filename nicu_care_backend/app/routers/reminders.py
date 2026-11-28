@@ -3,8 +3,10 @@ FastAPI Router for Interval Reminders and Multi-Channel Notifications.
 Exposes endpoints to view/update contact preferences, trigger test reminders,
 evaluate interval schedules, and inspect delivery audit history.
 """
+from datetime import datetime, date, time
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, HTTPException, Query, Path
+from pydantic import BaseModel, Field
 
 from ..models.reminder import (
     NotificationPreferences,
@@ -12,12 +14,82 @@ from ..models.reminder import (
     SendTestReminderRequest,
     SendTestReminderResponse,
     ReminderCategory,
-    NotificationChannel
+    NotificationChannel,
+    STANDARD_NEONATAL_MEDICATIONS
 )
+from ..models.care_log import FeedingEntry
+from ..services.care_log_service import CareLogService
 from ..services.notification_service import notification_service
 from ..services.reminder_scheduler import reminder_scheduler
 
 router = APIRouter(prefix="/api/v1/reminders", tags=["Reminders & Notifications"])
+
+care_log_service = CareLogService()
+
+
+class UpdateFeedTimeRequest(BaseModel):
+    baby_id: str = "baby_liam_01"
+    feed_time: str = Field(..., description="Time string e.g. '10:15 AM', '14:30', or ISO datetime")
+    volume_ml: float = Field(default=50.0, gt=0, le=250)
+    feed_type: str = "fortified_breast_milk"
+    notes: Optional[str] = "Fed earlier than expected"
+
+
+@router.get("/medications/catalog", response_model=List[Dict[str, str]])
+def get_medication_catalog():
+    """Returns standardized neonatologist-approved medication catalog for quick dropdown selection."""
+    return STANDARD_NEONATAL_MEDICATIONS
+
+
+@router.post("/update-feed-time")
+def update_feed_time(req: UpdateFeedTimeRequest):
+    """
+    Allows parents to record an early or retroactive feed time.
+    Immediately updates the baby's feeding timeline and recalculates next reminder countdown.
+    """
+    # Parse feed_time
+    now = datetime.now()
+    target_dt = now
+    raw_str = req.feed_time.strip()
+
+    try:
+        if "T" in raw_str or "-" in raw_str:
+            target_dt = datetime.fromisoformat(raw_str.replace("Z", ""))
+        elif "AM" in raw_str.upper() or "PM" in raw_str.upper():
+            parsed_t = datetime.strptime(raw_str, "%I:%M %p").time()
+            target_dt = datetime.combine(now.date(), parsed_t)
+        elif ":" in raw_str:
+            parts = raw_str.split(":")
+            target_dt = datetime.combine(now.date(), time(int(parts[0]), int(parts[1])))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid time format: {req.feed_time}. Use 'HH:MM AM/PM' or ISO datetime.")
+
+    entry = FeedingEntry(
+        baby_id=req.baby_id,
+        timestamp=target_dt,
+        volume_ml=req.volume_ml,
+        feed_type=req.feed_type,
+        notes=req.notes or "Feed time updated by caregiver"
+    )
+
+    logged = care_log_service.log_feed(entry)
+
+    # Calculate next feed due time based on preferences
+    prefs = notification_service.get_preferences(req.baby_id)
+    interval = getattr(prefs, "feeding_interval_hours", 3.0)
+    from datetime import timedelta
+    next_due_dt = target_dt + timedelta(hours=interval)
+
+    return {
+        "status": "SUCCESS",
+        "entry_id": logged.entry_id,
+        "baby_id": req.baby_id,
+        "recorded_feed_time": target_dt.strftime("%Y-%m-%d %I:%M %p"),
+        "volume_ml": logged.volume_ml,
+        "active_interval_hours": interval,
+        "next_feed_due": next_due_dt.strftime("%I:%M %p"),
+        "minutes_until_next_feed": max(0, int((next_due_dt - now).total_seconds() / 60))
+    }
 
 
 @router.get("/preferences/{user_id}", response_model=NotificationPreferences)
@@ -72,8 +144,8 @@ def send_test_reminder(req: SendTestReminderRequest):
 
 
 @router.post("/trigger-check")
-def trigger_interval_check(baby_id: str = Query("baby_liam_01")):
-    """Immediately evaluates interval timers (feeding, KMC, medications) and dispatches any overdue alerts."""
+def trigger_interval_check(baby_id: Optional[str] = Query(None, description="Optional baby ID. If omitted, checks all active registered babies.")):
+    """Immediately evaluates interval timers (feeding, KMC, medications, sterilization, well-being) and dispatches any overdue alerts."""
     return reminder_scheduler.trigger_check_now(baby_id=baby_id)
 
 

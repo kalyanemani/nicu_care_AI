@@ -142,6 +142,14 @@ export const reminderApi = {
     request(`/reminders/history/${babyId}?limit=20`),
 
   getStatus: () => request("/reminders/status"),
+
+  getMedicationCatalog: () => request("/reminders/medications/catalog"),
+
+  updateFeedTime: (payload) =>
+    request("/reminders/update-feed-time", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 // ── Agent Conversational QA (Voice & Text) ───────────────────────────

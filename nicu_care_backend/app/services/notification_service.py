@@ -287,6 +287,94 @@ class NotificationService:
 </body>
 </html>"""
 
+        elif category == ReminderCategory.STERILIZATION:
+            subject = f"🧴 [NICU Hygiene Protocol] Bottle Cleaning & Sterilization Due for {display_name}"
+            sms = (
+                f"[NICU Hygiene Alert] Feed complete for {display_name}. "
+                f"Wash feeding bottle, teat, & pump parts with warm soapy water and sterilize. "
+                f"Sterilization prevents Cronobacter infections in preterm infants. Helpline: 040-49694969"
+            )
+            html = f"""<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; padding: 20px; color: #1e293b; }}
+  .card {{ max-width: 580px; margin: auto; background: white; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; }}
+  .header {{ background: linear-gradient(135deg, #0d9488, #0f766e); color: white; padding: 22px; text-align: center; }}
+  .content {{ padding: 24px; }}
+  .box {{ background: #f0fdfa; border-left: 4px solid #0d9488; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }}
+  ul {{ padding-left: 20px; line-height: 1.6; color: #334155; }}
+  .footer {{ background: #f1f5f9; padding: 14px; text-align: center; font-size: 12px; color: #64748b; }}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="header">
+    <h2>🧴 Post-Feed Sterilization & Cleaning</h2>
+    <p>AAP / CDC INFECTION PREVENTION GUIDELINE FOR PRETERMS</p>
+  </div>
+  <div class="content">
+    <p>Hello Mama, {display_name}'s scheduled feed is completed.</p>
+    <div class="box">
+      <strong>Next Hygiene Action:</strong> Disassemble bottle parts, wash thoroughly, and steam/boil sterilize.
+    </div>
+    <h3>Clinical Sterilization Protocol:</h3>
+    <ul>
+      <li><strong>Separate All Parts:</strong> Disassemble bottles, rings, valves, and breast pump flanges.</li>
+      <li><strong>Wash in Warm Soapy Water:</strong> Scrub thoroughly with dedicated bottle brush. Rinse cleanly.</li>
+      <li><strong>Sterilize (Electric Steam / Boiling 5 mins):</strong> Preterm immune systems are immature and susceptible to <em>Cronobacter sakazakii</em> and bacterial overgrowth.</li>
+      <li><strong>Air Dry Completely:</strong> Place on clean drying rack covered with clean cloth. Do not use kitchen towels.</li>
+    </ul>
+  </div>
+  <div class="footer">NICU HomeCare AI • Preterm Sepsis Prevention & Safety</div>
+</div>
+</body>
+</html>"""
+
+        elif category == ReminderCategory.MATERNAL_WELLBEING:
+            subject = f"🌸 [Mother's Well-being] Rest, Hydration & Sleep Window for Mama"
+            sms = (
+                f"[NICU Mama Well-being] Baby {display_name} is safely fed and resting! "
+                f"Now it's your turn, Mama: Drink 1 full glass of water, rest your eyes, or take a 45-min restorative nap. "
+                f"Your rest protects your health & breast milk production. You are doing amazing!"
+            )
+            html = f"""<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #fff1f2; padding: 20px; color: #1e293b; }}
+  .card {{ max-width: 580px; margin: auto; background: white; border-radius: 12px; border: 1px solid #fecdd3; overflow: hidden; }}
+  .header {{ background: linear-gradient(135deg, #e11d48, #be123c); color: white; padding: 22px; text-align: center; }}
+  .content {{ padding: 24px; }}
+  .box {{ background: #fff1f2; border-left: 4px solid #e11d48; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }}
+  ul {{ padding-left: 20px; line-height: 1.6; color: #4c0519; }}
+  .footer {{ background: #fff5f5; padding: 14px; text-align: center; font-size: 12px; color: #9f1239; }}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="header">
+    <h2>🌸 Mother's Rest & Well-Being Check</h2>
+    <p>POSTPARTUM MATERNAL CARE • NURTURING THE CAREGIVER</p>
+  </div>
+  <div class="content">
+    <p>Dear Mama,</p>
+    <div class="box">
+      <strong>Your Rest Target:</strong> {display_name} is fed and safe. Take this window to rest or sleep for 45–60 minutes.
+    </div>
+    <h3>Maternal Wellness Self-Care:</h3>
+    <ul>
+      <li><strong>Immediate Hydration:</strong> Drink 250–300 mL of water or nourishing warm fluids right now.</li>
+      <li><strong>Sleep When Baby Sleeps:</strong> Even a 30-minute closed-eye restorative rest resets maternal cortisol and boosts prolactin.</li>
+      <li><strong>Nourishment:</strong> Have a protein-rich snack (nuts, fruit, warm milk).</li>
+      <li><strong>Mental Health:</strong> Caring for a post-NICU infant is intense. Give yourself grace—you are doing extraordinary work!</li>
+    </ul>
+  </div>
+  <div class="footer">NICU HomeCare AI • Dedicated to Maternal & Infant Health</div>
+</div>
+</body>
+</html>"""
+
         else:  # SYSTEM_TEST or GENERAL
             subject = f"🔔 [NICU Companion] Test Reminder Notification for {display_name}"
             sms = (

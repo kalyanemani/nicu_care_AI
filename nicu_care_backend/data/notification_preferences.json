@@ -15,11 +15,33 @@
       "10:00 AM",
       "06:00 PM"
     ],
+    "scheduled_medications": [
+      {
+        "id": "med_vitd",
+        "name": "Vitamin D3 Drops (400 IU)",
+        "dose": "1.0 mL oral syringe",
+        "schedule_time": "10:00 AM",
+        "instructions": "Administer slowly via oral syringe between feeds",
+        "is_active": true
+      },
+      {
+        "id": "med_iron",
+        "name": "Iron Supplement Drops (Ferrous Ascorbate)",
+        "dose": "0.5 mL oral syringe",
+        "schedule_time": "06:00 PM",
+        "instructions": "Administer slowly via oral syringe between feeds",
+        "is_active": true
+      }
+    ],
+    "post_feed_sterilization_enabled": true,
+    "post_feed_sterilization_delay_minutes": 25,
+    "maternal_wellbeing_enabled": true,
+    "maternal_sleep_reminder_hours": 3.0,
     "hourly_updates_enabled": false,
     "quiet_hours_enabled": false,
     "quiet_hours_start": "23:00",
     "quiet_hours_end": "06:00",
-    "last_updated": "2026-11-27 10:35:24"
+    "last_updated": "2026-11-28 22:52:33"
   },
   "usr_d060d012": {
     "user_id": "usr_d060d012",

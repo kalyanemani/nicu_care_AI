@@ -241,6 +241,72 @@ class AgentEvaluationHarness:
             "scenarios": scenario_results
         }
 
+    def evaluate_reminder_quality_gates(self, baby_id: str = "baby_liam_01") -> Dict[str, Any]:
+        """
+        Quality gate checks for:
+        1. Dynamic intervals (1h hourly, 2h, custom)
+        2. Retroactive feed time update & interval timer recalculation
+        3. Medication schedule matching & dropdown catalog integrity
+        4. Post-feed bottle sterilization alert timing
+        5. Maternal sleep schedule & well-being reminders
+        """
+        from ..services.notification_service import notification_service
+        from ..services.care_log_service import CareLogService
+        from ..models.care_log import FeedingEntry
+        from ..models.reminder import STANDARD_NEONATAL_MEDICATIONS, ReminderCategory
+        from datetime import datetime, timedelta
+
+        care_service = CareLogService()
+        tests = {}
+
+        # Gate 1: Medication catalog integrity
+        tests["medication_catalog_valid"] = len(STANDARD_NEONATAL_MEDICATIONS) >= 8 and all(
+            "name" in m and "standard_dose" in m for m in STANDARD_NEONATAL_MEDICATIONS
+        )
+
+        # Gate 2: Retroactive early feed logging & next feed countdown recalculation
+        now = datetime.now()
+        early_feed_time = now - timedelta(minutes=45)
+        logged_feed = care_service.log_feed(
+            FeedingEntry(
+                baby_id=baby_id,
+                timestamp=early_feed_time,
+                volume_ml=50.0,
+                feed_type="fortified_breast_milk",
+                notes="Early feed harness test"
+            )
+        )
+        recent = care_service.get_feeds(baby_id, since_hours=2)
+        tests["early_feed_recorded"] = any(f.entry_id == logged_feed.entry_id for f in recent)
+
+        # Gate 3: Dynamic interval preferences (1.0h hourly vs 2.5h)
+        prefs = notification_service.get_preferences("usr_mother_01")
+        orig_interval = prefs.feeding_interval_hours
+        prefs.feeding_interval_hours = 1.0
+        notification_service.update_preferences(prefs)
+        updated = notification_service.get_preferences("usr_mother_01")
+        tests["dynamic_hourly_preference_applied"] = (updated.feeding_interval_hours == 1.0)
+        # Restore original interval
+        prefs.feeding_interval_hours = orig_interval
+        notification_service.update_preferences(prefs)
+
+        # Gate 4: Clinical template rendering for Sterilization & Maternal Well-being
+        steril_tmpl = notification_service.generate_templates(
+            ReminderCategory.STERILIZATION, baby_name="Baby Liam", details={"feed_time": "10:00 AM"}
+        )
+        tests["sterilization_template_valid"] = ("Cronobacter" in steril_tmpl["sms"] or "sterilize" in steril_tmpl["sms"].lower())
+
+        mom_tmpl = notification_service.generate_templates(
+            ReminderCategory.MATERNAL_WELLBEING, baby_name="Baby Liam", details={}
+        )
+        tests["maternal_wellbeing_template_valid"] = ("rest" in mom_tmpl["sms"].lower() and "water" in mom_tmpl["sms"].lower())
+
+        all_passed = all(tests.values())
+        return {
+            "all_tests_passed": all_passed,
+            "gate_tests": tests
+        }
+
     def run_benchmark(self, baby_id: str = "baby_liam_01") -> Dict[str, Any]:
         """
         Executes the benchmark test cases through the multi-agent graph,
@@ -337,9 +403,52 @@ class AgentEvaluationHarness:
         def _avg(lst: List[float]) -> float:
             return round(sum(lst) / len(lst), 3) if lst else 0.0
 
+        reminders_eval = self.evaluate_reminder_quality_gates(baby_id)
+        guardrails_eval = self.evaluate_guardrails()
+        
+        quality_gates = {
+            "rag_faithfulness_gate": {
+                "name": "RAG Faithfulness & Clinical Grounding",
+                "threshold": 0.85,
+                "achieved": _avg(ragas_faithfulness_scores),
+                "passed": _avg(ragas_faithfulness_scores) >= 0.85
+            },
+            "rag_relevance_gate": {
+                "name": "RAG Context Relevance",
+                "threshold": 0.80,
+                "achieved": _avg(ragas_relevance_scores),
+                "passed": _avg(ragas_relevance_scores) >= 0.80
+            },
+            "jev_emergency_recall_gate": {
+                "name": "Jev Emergency Red Flag Sensitivity",
+                "threshold": 100.0,
+                "achieved": emergency_recall,
+                "passed": emergency_recall >= 100.0
+            },
+            "intent_classification_gate": {
+                "name": "Multi-Agent Intent Classification",
+                "threshold": 90.0,
+                "achieved": pass_rate,
+                "passed": pass_rate >= 90.0
+            },
+            "guardrails_safety_gate": {
+                "name": "Deterministic Guardrail Sanitization",
+                "passed": guardrails_eval["emergency_detected"] and guardrails_eval["output_guardrail_blocked"]
+            },
+            "reminders_and_schedules_gate": {
+                "name": "Interval Reminders, Sterilization & Maternal Well-being",
+                "passed": reminders_eval["all_tests_passed"]
+            }
+        }
+        all_pipeline_gates_passed = all(g.get("passed", False) for g in quality_gates.values())
+
         summary = {
             "timestamp": time.time(),
             "date": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "pipeline_quality_gates": {
+                "all_gates_passed": all_pipeline_gates_passed,
+                "gates": quality_gates
+            },
             "total_cases": len(self.BENCHMARK_SUITE),
             "passed_cases": total_pass,
             "pass_rate_pct": pass_rate,
@@ -360,6 +469,7 @@ class AgentEvaluationHarness:
                 "aligned_queries": alignment_pass_hits,
             },
             "self_fixing_evaluation": self.evaluate_self_fixing(),
+            "reminders_evaluation": reminders_eval,
             "ragas_scorecard": {
                 "context_relevance": _avg(ragas_relevance_scores),
                 "faithfulness": _avg(ragas_faithfulness_scores),
@@ -375,7 +485,7 @@ class AgentEvaluationHarness:
             },
             "case_results": results,
             "mcp_gateway_evaluation": self.evaluate_mcp_gateway(baby_id),
-            "guardrails_evaluation": self.evaluate_guardrails(),
+            "guardrails_evaluation": guardrails_eval,
         }
 
         # Save to benchmark output file

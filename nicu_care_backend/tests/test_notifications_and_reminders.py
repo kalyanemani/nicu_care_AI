@@ -27,8 +27,12 @@ from app.routers.reminders import (
     send_test_reminder,
     trigger_interval_check,
     get_notification_history,
-    get_scheduler_status
+    get_scheduler_status,
+    get_medication_catalog,
+    update_feed_time,
+    UpdateFeedTimeRequest
 )
+from app.harness.agent_harness import agent_harness
 
 
 def test_notification_preferences_get_and_update():
@@ -191,3 +195,52 @@ def test_mcp_reminder_tools():
     content_send = json.loads(res_send["content"][0]["text"])
     assert content_send["id"].startswith("notif_")
     assert content_send["category"] == "KMC_SESSION"
+
+
+def test_early_feed_time_update_and_countdown_recalculation():
+    # Test retroactive early feed recording
+    now_str = datetime.now().strftime("%I:%M %p")
+    req = UpdateFeedTimeRequest(
+        baby_id="baby_liam_01",
+        feed_time=now_str,
+        volume_ml=52.0,
+        notes="Baby woke up early hungry"
+    )
+    res = update_feed_time(req)
+    assert res["status"] == "SUCCESS"
+    assert res["volume_ml"] == 52.0
+    assert "next_feed_due" in res
+    assert res["active_interval_hours"] > 0
+
+
+def test_medication_catalog_and_scheduled_items():
+    catalog = get_medication_catalog()
+    assert len(catalog) >= 8
+    names = [m["name"] for m in catalog]
+    assert any("Vitamin D3" in n for n in names)
+    assert any("Iron" in n for n in names)
+
+
+def test_sterilization_and_maternal_wellbeing_templates():
+    steril = notification_service.generate_templates(
+        category=ReminderCategory.STERILIZATION,
+        baby_name="Baby Liam",
+        details={"feed_time": "10:00 AM"}
+    )
+    assert "Bottle Cleaning" in steril["title"]
+    assert "sterilize" in steril["sms"].lower()
+
+    mom = notification_service.generate_templates(
+        category=ReminderCategory.MATERNAL_WELLBEING,
+        baby_name="Baby Liam",
+        details={}
+    )
+    assert "Mother's" in mom["title"] or "Mama" in mom["sms"]
+    assert "water" in mom["sms"].lower()
+
+
+def test_harness_reminder_quality_gates():
+    res = agent_harness.evaluate_reminder_quality_gates("baby_liam_01")
+    assert res["all_tests_passed"] is True
+    assert res["gate_tests"]["medication_catalog_valid"] is True
+    assert res["gate_tests"]["dynamic_hourly_preference_applied"] is True
