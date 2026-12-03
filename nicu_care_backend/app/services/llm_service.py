@@ -6,10 +6,15 @@ Includes Model Routing across specialized tasks to prevent latency and hallucina
 
 import os
 import json
+import time
 import requests
 from typing import Dict, Any, Optional, List
 
 from ..config import settings
+from ..core.logging_config import get_stage_logger, log_stage_debug
+from ..core.concurrency import semaphore_pool
+
+logger = get_stage_logger("llm_service")
 
 
 class LLMService:
@@ -143,55 +148,66 @@ class LLMService:
     ) -> Optional[str]:
         """
         Generates grounded text response via cloud Gemini Flash (when key provided)
-        or local Ollama using model routing.
+        or local Ollama using model routing, protected by LLM concurrency semaphore.
         """
-        # 1. Cloud Gemini Flash (Free Tier) Fast-Path
-        gemini_result = self._call_gemini(prompt, system_prompt)
-        if gemini_result:
-            return gemini_result
-
+        t0 = time.time()
+        approx_prompt_tokens = int((len((prompt or "").split()) + len((system_prompt or "").split())) * 1.33)
         selected_model = model or (self.get_routed_model(task_type) if task_type else self.default_model)
-        # Normalize medgemma shorthand: "medgemma1.5" -> "medgemma1.5:latest"
         if selected_model in ["medgemma1.5", "medgemma"]:
             selected_model = "medgemma1.5:latest"
 
-        is_medgemma = "medgemma" in selected_model.lower()
+        log_stage_debug(
+            logger,
+            "LLM_SERVICE",
+            f"Acquiring LLM semaphore | task_type={task_type}, model={selected_model}, prompt_tokens~={approx_prompt_tokens}",
+        )
 
-        # Tuned generation options for CPU inference
-        options = {
-            "temperature": 0.2,
-            "num_predict": 110 if is_medgemma else 160,
-            "num_ctx": 1024 if is_medgemma else 1536,
-            "num_thread": 8,
-            "stop": ["<end_of_turn>", "<start_of_turn>", "Mother:", "---"]
-        }
+        with semaphore_pool.acquire_sync("llm_api"):
+            # 1. Cloud Gemini Flash (Free Tier) Fast-Path
+            gemini_result = self._call_gemini(prompt, system_prompt)
+            if gemini_result:
+                dur = round((time.time() - t0) * 1000.0, 2)
+                log_stage_debug(logger, "LLM_SERVICE", f"Gemini response completed in {dur}ms (chars={len(gemini_result)})")
+                return gemini_result
 
-        # No timeout for LLMs across both Streamlit and React (allows deep inference on CPU/GPU without truncation)
-        if timeout not in (None, -1, 0):
-            effective_timeout = timeout
-        else:
-            effective_timeout = None
-
-        try:
-            payload = {
-                "model": selected_model,
-                "prompt": prompt,
-                "system": system_prompt or "You are an empathetic, grounded NICU nurse assistant.",
-                "stream": False,
-                "options": options
+            is_medgemma = "medgemma" in selected_model.lower()
+            options = {
+                "temperature": 0.2,
+                "num_predict": 110 if is_medgemma else 160,
+                "num_ctx": 1024 if is_medgemma else 1536,
+                "num_thread": 8,
+                "stop": ["<end_of_turn>", "<start_of_turn>", "Mother:", "---"]
             }
-            resp = requests.post(f"{self.ollama_url}/api/generate", json=payload, timeout=effective_timeout)
-            if resp.status_code == 200:
-                return resp.json().get("response")
-        except requests.exceptions.Timeout:
-            import logging
-            logging.getLogger("llm_service").warning(
-                f"Ollama generation timed out after {effective_timeout}s for {selected_model}. "
-                "Falling back smoothly to zero-hallucination clinical guidance."
-            )
-        except Exception as e:
-            import logging
-            logging.getLogger("llm_service").warning(f"Ollama generation warning for {selected_model}: {e}")
+
+            if timeout not in (None, -1, 0):
+                effective_timeout = timeout
+            elif os.getenv("TESTING", "false").lower() == "true":
+                effective_timeout = 2.0
+            else:
+                effective_timeout = None
+
+            try:
+                payload = {
+                    "model": selected_model,
+                    "prompt": prompt,
+                    "system": system_prompt or "You are an empathetic, grounded NICU nurse assistant.",
+                    "stream": False,
+                    "options": options
+                }
+                resp = requests.post(f"{self.ollama_url}/api/generate", json=payload, timeout=effective_timeout)
+                if resp.status_code == 200:
+                    out = resp.json().get("response")
+                    dur = round((time.time() - t0) * 1000.0, 2)
+                    log_stage_debug(logger, "LLM_SERVICE", f"Ollama ({selected_model}) completed in {dur}ms")
+                    return out
+            except requests.exceptions.Timeout:
+                log_stage_debug(
+                    logger,
+                    "LLM_SERVICE",
+                    f"Ollama timed out after {effective_timeout}s for {selected_model}; falling back to grounded synthesis.",
+                )
+            except Exception as e:
+                log_stage_debug(logger, "LLM_SERVICE", f"Ollama generation notice for {selected_model}: {e}")
         return None
 
 

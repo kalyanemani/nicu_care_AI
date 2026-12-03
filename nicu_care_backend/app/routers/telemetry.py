@@ -9,6 +9,11 @@ from ..harness.agent_harness import agent_harness, BENCHMARK_OUTPUT_FILE
 from app.memory.short_term_memory import short_term_memory
 from app.memory.long_term_memory import long_term_memory
 from ..services.llm_service import llm_service
+from ..services.graph_rag_service import graph_rag_service
+from ..core.async_jobs import async_job_manager
+from ..core.concurrency import semaphore_pool
+from ..core.logging_config import get_recent_debug_logs
+from fastapi import HTTPException
 import json
 
 router = APIRouter(prefix="/api/v1", tags=["Telemetry & Observability"])
@@ -97,3 +102,44 @@ def get_short_term_turns(baby_id: str):
 def get_long_term_timeline(baby_id: str):
     """Returns the durable episodic memory timeline for an infant."""
     return long_term_memory.get_episodic_timeline(baby_id)
+
+
+@router.post("/telemetry/benchmark/run-async", status_code=202)
+async def trigger_benchmark_async(baby_id: str = "baby_liam_01"):
+    """Runs the benchmark harness asynchronously via the asyncio worker pool."""
+    return await async_job_manager.submit("benchmark_harness", agent_harness.run_benchmark, baby_id)
+
+
+@router.get("/jobs")
+def list_async_jobs():
+    """Returns asyncio worker queue stats and recent background jobs."""
+    return async_job_manager.get_queue_stats()
+
+
+@router.get("/jobs/{job_id}")
+def get_async_job_status(job_id: str):
+    """Polls status and result of a submitted async job."""
+    job = async_job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    return job
+
+
+@router.get("/debug/logs")
+def fetch_stage_debug_logs(limit: int = 100, stage: Optional[str] = None, trace_id: Optional[str] = None):
+    """Backend diagnostics: inspect detailed stage-by-stage debug logs."""
+    return {"count": limit, "logs": get_recent_debug_logs(limit=limit, stage=stage, trace_id=trace_id)}
+
+
+@router.get("/debug/system-health")
+def get_backend_system_health():
+    """Checks Neo4j AuraDB live connectivity, concurrency semaphore pools, Langfuse exporter, and async worker queue."""
+    return {
+        "neo4j": graph_rag_service.get_connection_status(),
+        "concurrency_semaphores": semaphore_pool.get_snapshot(),
+        "async_jobs": async_job_manager.get_queue_stats(),
+        "langfuse": {
+            "enabled": tracer.langfuse.enabled,
+            "host": tracer.langfuse.host,
+        },
+    }

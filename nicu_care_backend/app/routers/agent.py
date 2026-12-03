@@ -20,27 +20,31 @@ from ..telemetry.metrics_store import metrics_store
 from app.memory.short_term_memory import short_term_memory
 from app.memory.long_term_memory import long_term_memory
 from ..services.llm_service import llm_service
+from ..core.logging_config import get_stage_logger, log_stage_debug
+from ..core.concurrency import semaphore_pool
+from ..core.async_jobs import async_job_manager
 
+logger = get_stage_logger("agent_router")
 router = APIRouter(prefix="/api/v1/agent", tags=["Agentic Reasoning & Voice"])
 
 wiki_curator = LLMWikiCurator()
 cache_service = CacheService()
 
 
-@router.post("/text-query", response_model=VoiceQueryResponse)
-def process_text_query(req: TextQueryRequest):
+def process_text_query(req: TextQueryRequest) -> VoiceQueryResponse:
     """
-    Processes a mother's text query or care statement through the LangGraph agent.
-    Checks short-term semantic cache first, runs graph with telemetry spans,
-    evaluates RAGAS metrics, and updates multi-agent memory.
+    Core synchronous LangGraph runner (also imported by AgentEvaluationHarness).
+    Logs every stage (NLU, Token Analyzer, Cache, LTM, Graph, RAGAS, HITL, Langfuse).
     """
     trace_ctx = tracer.start_trace(baby_id=req.baby_id, user_query=req.text)
+    log_stage_debug(logger, "API_ENTRY", f"Received query len={len(req.text)} lang={req.language}", trace_id=trace_ctx.trace_id, baby_id=req.baby_id)
 
     # 0. Canonical Multilingual NLU Translation & Clinical Normalization
     canonical_query, detected_lang = translation_service.translate_to_canonical_english(req.text, req.language)
     from ..agent.nlp.normalizer import clinical_normalizer
     norm_res = clinical_normalizer.normalize_query(canonical_query)
     canonical_query = norm_res["normalized_query"]
+    log_stage_debug(logger, "NLU_NORMALIZER", f"lang={detected_lang}, canonical='{canonical_query[:80]}'", trace_id=trace_ctx.trace_id, baby_id=req.baby_id)
 
     # 1. Short-Term Semantic Cache check (fast-path)
     span_cache = tracer.start_span("memory.short_term_cache_lookup", trace_id=trace_ctx.trace_id)
@@ -104,11 +108,15 @@ def process_text_query(req: TextQueryRequest):
         "logged_entry_summary": None,
         "draft_response": "",
         "voice_summary": "",
+        "optimized_query": None,
+        "token_analysis": None,
         "safety_approved": False,
         "safety_violations": [],
         "critique_notes": None,
         "retry_count": 0,
         "loop_iteration": 0,
+        "validator_approved": True,
+        "validator_report": None,
         "output_guardrail_passed": False,
         "final_text_card": "",
         "final_voice_summary": "",
@@ -265,18 +273,42 @@ def process_text_query(req: TextQueryRequest):
         )
 
     # 8. Record Metrics & Finish Trace
+    token_analysis = final_state.get("token_analysis") or {}
     completion_tokens = len(text_card.split()) * 4 // 3
     trace_ctx.metrics = {
-        "prompt_tokens": wiki_context_tokens + len(req.text.split()),
+        "prompt_tokens": token_analysis.get("optimized_query_tokens", wiki_context_tokens + len(req.text.split())),
         "completion_tokens": completion_tokens,
-        "raw_context_tokens": raw_history_tokens,
-        "compressed_wiki_tokens": wiki_context_tokens,
-        "token_reduction_pct": token_savings_pct,
+        "raw_context_tokens": token_analysis.get("raw_context_tokens", raw_history_tokens),
+        "compressed_wiki_tokens": token_analysis.get("pruned_context_tokens", wiki_context_tokens),
+        "token_reduction_pct": token_analysis.get("token_savings_pct", token_savings_pct),
+        "unnecessary_tokens_found": token_analysis.get("unnecessary_tokens_count", 0),
         "ragas_scores": ragas_scores,
+        "validator_status": (final_state.get("validator_report") or {}).get("status", "N/A"),
+        "loop_iterations": final_state.get("loop_iteration", 0),
     }
     tracer.end_trace(trace_ctx)
+    log_stage_debug(
+        logger,
+        "TRACE_COMPLETE",
+        f"Finished trace in {trace_ctx.total_duration_ms}ms | intent={resp.intent}, loops={trace_ctx.metrics['loop_iterations']}, validator={trace_ctx.metrics['validator_status']}",
+        trace_id=trace_ctx.trace_id,
+        baby_id=req.baby_id,
+    )
 
     return resp
+
+
+@router.post("/text-query", response_model=VoiceQueryResponse)
+async def handle_text_query_async(req: TextQueryRequest):
+    """Non-blocking async FastAPI endpoint protected by workflow concurrency semaphore."""
+    async with semaphore_pool.acquire_async("agent_workflow", timeout=20.0):
+        return await asyncio.to_thread(process_text_query, req)
+
+
+@router.post("/text-query-async", status_code=202)
+async def enqueue_text_query_job(req: TextQueryRequest):
+    """Submits a clinical query to the FastAPI asyncio background worker pool (202 Accepted)."""
+    return await async_job_manager.submit("agent_text_query", process_text_query, req)
 
 
 @router.post("/voice-query", response_model=VoiceQueryResponse)
@@ -288,7 +320,7 @@ async def process_voice_query(
 ):
     """
     Receives voice audio from Flutter/mobile, processes with STT,
-    runs the LangGraph agent, and returns text and voice guidance.
+    runs the LangGraph agent under semaphore control, and returns text and voice guidance.
     """
     transcript = text_fallback or "Baby drank 50 ml fortified milk at 10 AM"
 
@@ -302,7 +334,8 @@ async def process_voice_query(
         text=transcript,
         language=language
     )
-    return process_text_query(req)
+    async with semaphore_pool.acquire_async("agent_workflow", timeout=20.0):
+        return await asyncio.to_thread(process_text_query, req)
 
 
 @router.post("/stream-query")
@@ -312,19 +345,16 @@ async def stream_agent_query(req: TextQueryRequest):
     via Server-Sent Events (SSE).
     """
     async def event_generator():
-        # Step 1: NLU Translation
         canonical, lang = translation_service.translate_to_canonical_english(req.text, req.language)
         yield f"data: {json.dumps({'event': 'nlu', 'detected_language': lang, 'canonical_query': canonical})}\n\n"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.02)
 
-        # Step 2: Triage
         yield f"data: {json.dumps({'event': 'status', 'step': 'triage_supervisor', 'message': 'Evaluating clinical urgency...'})}\n\n"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.02)
 
-        # Step 3: Run Graph
-        res = process_text_query(req)
+        async with semaphore_pool.acquire_async("agent_workflow", timeout=20.0):
+            res = await asyncio.to_thread(process_text_query, req)
 
-        # Step 4: Stream Tokens
         yield f"data: {json.dumps({'event': 'triage_result', 'intent': res.intent, 'is_emergency': res.is_emergency})}\n\n"
 
         words = res.text_card.split()
@@ -333,7 +363,6 @@ async def stream_agent_query(req: TextQueryRequest):
             yield f"data: {json.dumps({'event': 'token', 'chunk': chunk})}\n\n"
             await asyncio.sleep(0.02)
 
-        # Step 5: Final completion payload
         yield f"data: {json.dumps({'event': 'complete', 'response': res.model_dump()})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")

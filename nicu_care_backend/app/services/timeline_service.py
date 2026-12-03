@@ -33,17 +33,31 @@ class TimelineService:
         return p
 
     def _load_json(self, baby_id: str, name: str) -> List[dict]:
+        from .firestore_service import firestore_service
+        if firestore_service.is_connected:
+            fs_entries = firestore_service.get_care_logs(baby_id, name)
+            if fs_entries is not None and len(fs_entries) > 0:
+                return fs_entries
         path = self._baby_dir(baby_id) / f"{name}.json"
         if not path.exists():
             return []
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            entries = json.loads(path.read_text(encoding="utf-8"))
+            if firestore_service.is_connected and entries:
+                firestore_service.save_care_logs(baby_id, name, entries)
+            return entries
         except Exception:
             return []
 
     def _save_json(self, baby_id: str, name: str, data: List[dict]):
-        path = self._baby_dir(baby_id) / f"{name}.json"
-        path.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
+        try:
+            path = self._baby_dir(baby_id) / f"{name}.json"
+            path.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+        from .firestore_service import firestore_service
+        if firestore_service.is_connected:
+            firestore_service.save_care_logs(baby_id, name, data)
 
     # ── KMC Tracker ─────────────────────────────────────────────────────
     def log_kmc_session(self, entry: KMCSession) -> KMCSession:
@@ -399,14 +413,15 @@ class TimelineService:
     def get_care_schedule_status(self, baby_id: str) -> Dict[str, Any]:
         """
         Dynamically calculates the exact next feeding and KMC due times
-        grounded in the latest recorded (or manually entered) event timestamps.
+        grounded in the baby's actual NotificationPreferences and local timezone.
         """
-        now = datetime.now()
         baby = self.wiki_service.load_baby_profile_json(baby_id)
         baby_name = baby.name if baby else "Liam"
 
         from .notification_service import notification_service
-        prefs = notification_service.get_preferences("usr_mother_01")
+        from .reminder_scheduler import local_now_naive
+        prefs = notification_service.get_preferences_for_baby(baby_id)
+        now = local_now_naive(getattr(prefs, "timezone", "Asia/Kolkata"))
         feed_interval = getattr(prefs, "feeding_interval_hours", 1.0)
         kmc_interval = getattr(prefs, "kmc_interval_hours", 3.0)
         vol_range = getattr(prefs, "feeding_volume_range", "45–54 mL")

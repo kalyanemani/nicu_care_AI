@@ -21,6 +21,10 @@ from ..models.care_log import FeedingEntry
 from ..services.care_log_service import CareLogService
 from ..services.notification_service import notification_service
 from ..services.reminder_scheduler import reminder_scheduler
+from ..core.async_jobs import async_job_manager
+from ..core.logging_config import get_stage_logger, log_stage_debug
+
+logger = get_stage_logger("reminders_router")
 
 router = APIRouter(prefix="/api/v1/reminders", tags=["Reminders & Notifications"])
 
@@ -74,11 +78,20 @@ def update_feed_time(req: UpdateFeedTimeRequest):
 
     logged = care_log_service.log_feed(entry)
 
-    # Calculate next feed due time based on preferences
-    prefs = notification_service.get_preferences(req.baby_id)
+    # Clear active feeding dispatch lock so countdown and next cron align with newly updated feed
+    reminder_scheduler.clear_throttle_for_baby(req.baby_id, category_prefix="FEEDING")
+
+    # Resolve preferences cleanly by baby_id (not user_id)
+    prefs = notification_service.get_preferences_for_baby(req.baby_id)
     interval = getattr(prefs, "feeding_interval_hours", 3.0)
     from datetime import timedelta
     next_due_dt = target_dt + timedelta(hours=interval)
+    log_stage_debug(
+        logger,
+        "REMINDERS_API",
+        f"Early feed recorded at {target_dt.strftime('%I:%M %p')}; interval={interval}h -> next_due={next_due_dt.strftime('%I:%M %p')}",
+        baby_id=req.baby_id,
+    )
 
     return {
         "status": "SUCCESS",
@@ -100,10 +113,19 @@ def get_preferences(user_id: str = Path(..., description="User ID, e.g. usr_moth
 
 @router.put("/preferences/{user_id}", response_model=NotificationPreferences)
 def update_preferences(user_id: str, prefs: NotificationPreferences):
-    """Updates registered email address, mobile number, feeding interval, and notification toggles."""
+    """Updates registered email address, mobile number, feeding interval, medication schedules, and resets throttles."""
     if prefs.user_id != user_id:
         prefs.user_id = user_id
-    return notification_service.update_preferences(prefs)
+    saved = notification_service.update_preferences(prefs)
+    # Reset interval throttle locks so new chosen frequency & medicine schedule take effect immediately
+    reminder_scheduler.clear_throttle_for_baby(saved.baby_id)
+    log_stage_debug(
+        logger,
+        "REMINDERS_API",
+        f"Preferences updated for user={user_id}: interval={saved.feeding_interval_hours}h, meds={len(saved.scheduled_medications)}",
+        baby_id=saved.baby_id,
+    )
+    return saved
 
 
 @router.post("/send-test", response_model=SendTestReminderResponse)
@@ -147,6 +169,12 @@ def send_test_reminder(req: SendTestReminderRequest):
 def trigger_interval_check(baby_id: Optional[str] = Query(None, description="Optional baby ID. If omitted, checks all active registered babies.")):
     """Immediately evaluates interval timers (feeding, KMC, medications, sterilization, well-being) and dispatches any overdue alerts."""
     return reminder_scheduler.trigger_check_now(baby_id=baby_id)
+
+
+@router.post("/trigger-check-async", status_code=202)
+async def trigger_interval_check_async(baby_id: Optional[str] = Query(None, description="Optional baby ID.")):
+    """Non-blocking FastAPI async job submission for cron interval sweeps (returns 202 + job_id)."""
+    return await async_job_manager.submit("reminder_cron_sweep", reminder_scheduler.trigger_check_now, baby_id)
 
 
 @router.get("/history/{baby_id}", response_model=List[NotificationRecord])

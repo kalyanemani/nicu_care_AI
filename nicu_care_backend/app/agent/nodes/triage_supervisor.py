@@ -11,7 +11,9 @@ from ..jev_service import JevDecisionEngine
 from ...services.llm_service import llm_service
 from ...services.neonatal_bert_service import neonatal_bert_service
 from ..nlp.query_understanding import query_understanding_engine
+from ...core.logging_config import get_stage_logger, log_stage_debug
 
+logger = get_stage_logger("triage_supervisor")
 jev = JevDecisionEngine()
 
 
@@ -119,13 +121,23 @@ def triage_supervisor_node(state: NICUAgentState) -> Dict[str, Any]:
         })
 
     # 4. Multi-Intent Semantic Understanding (Disambiguating questions vs logs & concept expansion)
-    nlu_res = query_understanding_engine.understand_query(raw_query)
+    query_for_nlu = state.get("optimized_query") or raw_query
+    nlu_res = query_understanding_engine.understand_query(query_for_nlu)
     intent = nlu_res.intent
     urgency = "ROUTINE" if intent.startswith("LOG_") else "INFORMATIONAL"
 
     # 5. Model Routing
     requested_model = state.get("requested_model") or state.get("selected_model")
     routed_model = requested_model or llm_service.get_routed_model("intent_classification")
+
+    log_stage_debug(
+        logger,
+        "TRIAGE_SUPERVISOR",
+        f"Triage complete: intent={intent} (conf={nlu_res.confidence:.2f}), emergency_prob={noul.probability:.2f}, routed_model={routed_model}",
+        trace_id=trace_id,
+        baby_id=state.get("baby_id", "-"),
+        data={"clinical_entities": nlu_res.clinical_entities},
+    )
 
     return _return_with_span({
         "input_guardrail_passed": True,

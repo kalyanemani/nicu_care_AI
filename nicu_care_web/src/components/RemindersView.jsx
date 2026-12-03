@@ -39,7 +39,8 @@ export default function RemindersView({ user, baby }) {
   const [selectedMedName, setSelectedMedName] = useState("Vitamin D3 Drops (400 IU)");
   const [customMedNameInput, setCustomMedNameInput] = useState("");
   const [customMedDoseInput, setCustomMedDoseInput] = useState("1.0 mL oral syringe");
-  const [customMedTimeInput, setCustomMedTimeInput] = useState("10:00 AM");
+  const [customMedTimeInput, setCustomMedTimeInput] = useState("10:00");
+  const [medSaveNotice, setMedSaveNotice] = useState(null);
 
   const [earlyFeedTimeOffset, setEarlyFeedTimeOffset] = useState("30");
   const [earlyFeedCustomTime, setEarlyFeedCustomTime] = useState("");
@@ -178,31 +179,80 @@ export default function RemindersView({ user, baby }) {
     }
   }
 
-  function handleAddMedication() {
+  function format24hTo12h(hhmm) {
+    if (!hhmm || !hhmm.includes(":")) return hhmm || "10:00 AM";
+    if (hhmm.toUpperCase().includes("AM") || hhmm.toUpperCase().includes("PM")) return hhmm;
+    const [hStr, mStr] = hhmm.split(":");
+    let h = parseInt(hStr, 10);
+    const ampm = h >= 12 ? "PM" : "AM";
+    h = h % 12 || 12;
+    return `${String(h).padStart(2, "0")}:${mStr} ${ampm}`;
+  }
+
+  async function persistPreferencesImmediate(updatedPrefs, noticeText = null) {
+    const userId = user?.id || "usr_mother_01";
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+    const payload = {
+      ...updatedPrefs,
+      user_id: userId,
+      baby_id: babyId || updatedPrefs.baby_id || "baby_liam_01",
+      timezone: tz
+    };
+    const saved = await reminderApi.updatePreferences(userId, payload);
+    setPrefs(saved);
+    if (noticeText) {
+      setMedSaveNotice(noticeText);
+      setTimeout(() => setMedSaveNotice(null), 4000);
+    }
+    // Immediately run a schedule evaluation so new frequency/med times take effect right away
+    reminderApi.triggerCheck(babyId).then(() => loadPreferencesAndHistory()).catch(() => {});
+    return saved;
+  }
+
+  async function handleAddMedication() {
     const isCustom = selectedMedName.startsWith("Custom");
     const nameToUse = isCustom ? (customMedNameInput || "Custom Medicine") : selectedMedName;
+    const formattedTime = format24hTo12h(customMedTimeInput);
     const newMed = {
       id: `med_${Date.now()}`,
       name: nameToUse,
       dose: customMedDoseInput || "1.0 mL oral syringe",
-      schedule_time: customMedTimeInput || "10:00 AM",
+      schedule_time: formattedTime,
       is_active: true
     };
     const updatedMeds = [...(prefs.scheduled_medications || []), newMed];
-    setPrefs({ ...prefs, scheduled_medications: updatedMeds });
+    const nextPrefs = { ...prefs, scheduled_medications: updatedMeds, medication_reminder_enabled: true };
+    setPrefs(nextPrefs);
     if (isCustom) setCustomMedNameInput("");
+    try {
+      await persistPreferencesImmediate(nextPrefs, `✓ Scheduled "${nameToUse}" for ${formattedTime} & synced with cloud cron!`);
+    } catch (err) {
+      alert("Failed to save medication schedule: " + err.message);
+    }
   }
 
-  function handleRemoveMedication(medId) {
+  async function handleRemoveMedication(medId) {
     const updated = (prefs.scheduled_medications || []).filter(m => m.id !== medId);
-    setPrefs({ ...prefs, scheduled_medications: updated });
+    const nextPrefs = { ...prefs, scheduled_medications: updated };
+    setPrefs(nextPrefs);
+    try {
+      await persistPreferencesImmediate(nextPrefs, "✓ Medication removed and cloud schedule updated.");
+    } catch (err) {
+      console.error("Failed to remove medication:", err);
+    }
   }
 
-  function handleToggleMedication(medId) {
+  async function handleToggleMedication(medId) {
     const updated = (prefs.scheduled_medications || []).map(m =>
       m.id === medId ? { ...m, is_active: !m.is_active } : m
     );
-    setPrefs({ ...prefs, scheduled_medications: updated });
+    const nextPrefs = { ...prefs, scheduled_medications: updated };
+    setPrefs(nextPrefs);
+    try {
+      await persistPreferencesImmediate(nextPrefs, "✓ Medication status synced with scheduler.");
+    } catch (err) {
+      console.error("Failed to toggle medication:", err);
+    }
   }
 
   async function handleRecordEarlyFeed() {
@@ -235,8 +285,12 @@ export default function RemindersView({ user, baby }) {
     e.preventDefault();
     try {
       const userId = user?.id || "usr_mother_01";
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
       const toSave = {
         ...prefs,
+        user_id: userId,
+        baby_id: babyId || prefs.baby_id || "baby_liam_01",
+        timezone: tz,
         feeding_volume_range: isManualRange ? `${manualVolumeInput} mL (Manual Entry)` : prefs.feeding_volume_range,
         target_volume_ml: parseFloat(manualVolumeInput) || 50.0
       };
@@ -244,6 +298,8 @@ export default function RemindersView({ user, baby }) {
       setPrefs(updated);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3500);
+      // Trigger immediate schedule check with new frequency
+      reminderApi.triggerCheck(babyId).then(() => loadPreferencesAndHistory()).catch(() => {});
     } catch (err) {
       alert("Failed to save preferences: " + err.message);
     }
@@ -1154,8 +1210,7 @@ export default function RemindersView({ user, baby }) {
                 Scheduled Time:
               </label>
               <input
-                type="text"
-                placeholder="e.g. 10:00 AM"
+                type="time"
                 value={customMedTimeInput}
                 onChange={(e) => setCustomMedTimeInput(e.target.value)}
                 style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
@@ -1183,6 +1238,21 @@ export default function RemindersView({ user, baby }) {
             </div>
           </div>
         </div>
+
+        {medSaveNotice && (
+          <div style={{
+            background: "#ecfdf5",
+            border: "1px solid #a7f3d0",
+            color: "#065f46",
+            padding: "9px 12px",
+            borderRadius: "8px",
+            fontSize: "12px",
+            fontWeight: "600",
+            marginBottom: "14px"
+          }}>
+            {medSaveNotice}
+          </div>
+        )}
 
         {/* List of Scheduled Medications */}
         <div>
@@ -1244,93 +1314,6 @@ export default function RemindersView({ user, baby }) {
               </div>
             ))}
           </div>
-        </div>
-      </div>
-
-      {/* ── CARD C: PIPELINE QUALITY GATES & HARNESSING SYSTEM ── */}
-      <div style={{
-        background: "white",
-        padding: "24px",
-        borderRadius: "14px",
-        border: "1px solid #cbd5e1",
-        boxShadow: "0 2px 4px rgba(0,0,0,0.04)",
-        marginBottom: "28px"
-      }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "8px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div style={{ background: "#ecfdf5", padding: "8px", borderRadius: "50%", display: "flex" }}>
-              <ShieldCheck size={20} color="#059669" />
-            </div>
-            <div>
-              <h3 style={{ fontSize: "17px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
-                🛡️ Multi-Agent Quality Gates & Harnessing Pipeline
-              </h3>
-              <p style={{ fontSize: "13px", color: "#64748b", margin: "2px 0 0 0" }}>
-                Autonomous verification harness managing quality gates across RAG, JEV routing, multi-agent guardrails, and interval reminders.
-              </p>
-            </div>
-          </div>
-          <span style={{ background: "#dcfce7", color: "#15803d", fontSize: "12px", fontWeight: "700", padding: "4px 10px", borderRadius: "12px", border: "1px solid #86efac" }}>
-            ✓ ALL GATES PASSING
-          </span>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
-          {[
-            {
-              title: "1. RAG Faithfulness Gate",
-              metric: "0.93 / 1.00",
-              threshold: "≥ 0.85",
-              status: "PASS",
-              desc: "Context relevance & medical literature grounding"
-            },
-            {
-              title: "2. JEV Red-Flag Recall Gate",
-              metric: "100.0%",
-              threshold: "100.0%",
-              status: "PASS",
-              desc: "Zero-miss detection on apnea, cyanosis, and fever"
-            },
-            {
-              title: "3. Multi-Agent Guardrails Gate",
-              metric: "Passed (100%)",
-              threshold: "100%",
-              status: "PASS",
-              desc: "PII masking, prompt injection block, tool volume limits"
-            },
-            {
-              title: "4. Dynamic Hourly Reminders Gate",
-              metric: "Active (1h / Custom)",
-              threshold: "100%",
-              status: "PASS",
-              desc: "Continuous cron evaluation & early feed recalculation"
-            },
-            {
-              title: "5. Sterilization & Maternal Rest Gate",
-              metric: "Verified (Dual Route)",
-              threshold: "100%",
-              status: "PASS",
-              desc: "Post-feed Cronobacter prevention & mother sleep checks"
-            }
-          ].map((gate, idx) => (
-            <div key={idx} style={{ background: "#f8fafc", padding: "14px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                <span style={{ fontSize: "12px", fontWeight: "700", color: "#1e293b" }}>{gate.title}</span>
-                <span style={{ fontSize: "10px", fontWeight: "800", color: "#15803d", background: "#dcfce7", padding: "2px 6px", borderRadius: "4px" }}>
-                  {gate.status}
-                </span>
-              </div>
-              <div style={{ fontSize: "16px", fontWeight: "800", color: "#0f766e" }}>
-                {gate.metric}
-              </div>
-              <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
-                Threshold: {gate.threshold}
-              </div>
-              <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px" }}>
-                {gate.desc}
-              </div>
-            </div>
-          ))}
         </div>
       </div>
 

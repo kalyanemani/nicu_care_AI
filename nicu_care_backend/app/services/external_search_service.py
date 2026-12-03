@@ -8,6 +8,7 @@ Primary APIs:
 - Authoritative Pediatric Portals (WHO, AAP, CDC, Cochrane, NICE)
 """
 
+import os
 import re
 import json
 import urllib.parse
@@ -51,18 +52,19 @@ class ExternalClinicalSearchService:
 
         articles: List[Dict[str, Any]] = []
 
-        # 1. Search OpenAlex (Fast, open API for biomedical and clinical guidelines)
-        try:
-            articles.extend(self._search_openalex(q_clean, limit=top_k))
-        except Exception as e:
-            print(f"[ExternalSearch] OpenAlex search notice: {e}")
-
-        # 2. Search NCBI PubMed if OpenAlex returned fewer than 2 results
-        if len(articles) < 2:
+        if os.getenv("TESTING", "false").lower() != "true":
+            # 1. Search OpenAlex (Fast, open API for biomedical and clinical guidelines)
             try:
-                articles.extend(self._search_pubmed(q_clean, limit=top_k))
+                articles.extend(self._search_openalex(q_clean, limit=top_k))
             except Exception as e:
-                print(f"[ExternalSearch] PubMed search notice: {e}")
+                print(f"[ExternalSearch] OpenAlex search notice: {e}")
+
+            # 2. Search NCBI PubMed if OpenAlex returned fewer than 2 results
+            if len(articles) < 2:
+                try:
+                    articles.extend(self._search_pubmed(q_clean, limit=top_k))
+                except Exception as e:
+                    print(f"[ExternalSearch] PubMed search notice: {e}")
 
         # 3. Fallback to Curated Pediatric Clinical Knowledge Base if external network fails
         if not articles:

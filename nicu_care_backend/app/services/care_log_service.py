@@ -65,6 +65,11 @@ class CareLogService:
         entries.append(entry.model_dump(mode="json"))
         self._save_entries(entry.baby_id, "feeds", entries)
         self._refresh_wiki_summary(entry.baby_id)
+        try:
+            from .reminder_scheduler import reminder_scheduler
+            reminder_scheduler.clear_throttle_for_baby(entry.baby_id, category_prefix="FEEDING")
+        except Exception:
+            pass
         return entry
 
     def get_feeds(self, baby_id: str, since_hours: Optional[int] = None) -> List[FeedingEntry]:

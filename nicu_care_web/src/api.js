@@ -150,6 +150,11 @@ export const reminderApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  triggerCheck: (babyId) =>
+    request(`/reminders/trigger-check${babyId ? `?baby_id=${encodeURIComponent(babyId)}` : ""}`, {
+      method: "POST",
+    }),
 };
 
 // ── Agent Conversational QA (Voice & Text) ───────────────────────────

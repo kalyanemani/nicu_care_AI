@@ -245,8 +245,15 @@ export default function Dashboard({ user, baby, onUpdateBaby, onOpenReminders })
     }
   }
 
-  function getLiveTickingCountdown(targetTimeStr, intervalHours = 1.0) {
-    const targetDate = parseTimeToTodayDate(targetTimeStr);
+  function getLiveTickingCountdown(targetTimeStr, intervalHours = 1.0, targetIsoStr = null) {
+    let targetDate = null;
+    if (targetIsoStr) {
+      const parsed = new Date(targetIsoStr);
+      if (!isNaN(parsed.getTime())) targetDate = parsed;
+    }
+    if (!targetDate) {
+      targetDate = parseTimeToTodayDate(targetTimeStr);
+    }
     if (!targetDate) {
       return {
         formatted: `${feedingInfo.minutes_remaining > 0 ? feedingInfo.minutes_remaining : 0}m remaining`,
@@ -284,8 +291,8 @@ export default function Dashboard({ user, baby, onUpdateBaby, onOpenReminders })
     };
   }
 
-  const feedCountdown = getLiveTickingCountdown(feedingInfo.next_feed_time, feedingInfo.interval_hours);
-  const kmcCountdown = getLiveTickingCountdown(kmcInfo.next_kmc_time, kmcInfo.interval_hours);
+  const feedCountdown = getLiveTickingCountdown(feedingInfo.next_feed_time, feedingInfo.interval_hours, feedingInfo.next_feed_iso);
+  const kmcCountdown = getLiveTickingCountdown(kmcInfo.next_kmc_time, kmcInfo.interval_hours, kmcInfo.next_kmc_iso);
 
   // Seconds since last background sync
   const secondsSinceSync = Math.max(0, Math.floor((nowTick - lastSyncTime) / 1000));
@@ -1052,41 +1059,6 @@ export default function Dashboard({ user, baby, onUpdateBaby, onOpenReminders })
             Care checklist ready. Use "Quick Log Feed" or "Quick Log KMC" above to record activities.
           </div>
         )}
-      </div>
-
-      {/* ── 4. REAL-TIME QUALITY GATES & SYSTEM HEALTH MONITOR ─────────── */}
-      <div style={{
-        background: "#f8fafc",
-        border: "1px solid #e2e8f0",
-        borderRadius: "12px",
-        padding: "14px 18px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        flexWrap: "wrap",
-        gap: "12px",
-        fontSize: "12px",
-        color: "#475569"
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontWeight: "700", color: "#0f766e" }}>
-            <Sparkles size={14} />
-            PIPELINE QUALITY GATES:
-          </span>
-          <span style={{ background: "#ecfdf5", color: "#065f46", padding: "2px 8px", borderRadius: "6px", fontWeight: "700" }}>
-            RAG Faithfulness: 96.4%
-          </span>
-          <span style={{ background: "#ecfdf5", color: "#065f46", padding: "2px 8px", borderRadius: "6px", fontWeight: "700" }}>
-            JEV Emergency Recall: 100%
-          </span>
-          <span style={{ background: "#ecfdf5", color: "#065f46", padding: "2px 8px", borderRadius: "6px", fontWeight: "700" }}>
-            Guardrails: Armed (100%)
-          </span>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981", display: "inline-block" }} />
-          <span>Cloud Run <code>us-central1</code> • Staging DB Active</span>
-        </div>
       </div>
 
       {/* ── MODAL 1: QUICK LOG FEED (WITH CUSTOM VOLUME & TIME) ───────── */}

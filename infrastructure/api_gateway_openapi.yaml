@@ -1,0 +1,144 @@
+swagger: "2.0"
+info:
+  title: NICU HomeCare AI - Cloud API Gateway
+  description: >
+    GCP API Gateway & Load-Balanced Routing Specification for NICU HomeCare AI.
+    Routes requests to Cloud Run microservices with per-route rate limits,
+    CORS handling, and trace propagation across staging and production.
+  version: "1.0.0"
+host: nicu-care-gateway-612313214599.apigateway.project-bd847704-1e76-422c-b26.cloud.goog
+schemes:
+  - https
+produces:
+  - application/json
+x-google-management:
+  metrics:
+    - name: agent-query-requests
+      displayName: Agent Clinical Query Requests
+      valueType: INT64
+      metricKind: DELTA
+    - name: reminder-cron-requests
+      displayName: Reminder Scheduler Requests
+      valueType: INT64
+      metricKind: DELTA
+  quota:
+    limits:
+      - name: agent-rpm-limit
+        metric: agent-query-requests
+        unit: 1/min/{project}
+        values:
+          STANDARD: 120
+      - name: reminder-rpm-limit
+        metric: reminder-cron-requests
+        unit: 1/min/{project}
+        values:
+          STANDARD: 60
+paths:
+  /health:
+    get:
+      summary: Service & Neo4j Health Check
+      operationId: getHealth
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app/health
+        deadline: 15.0
+      responses:
+        "200":
+          description: Healthy service status
+  /api/v1/agent/text-query:
+    post:
+      summary: Multi-Agent Clinical Reasoning Query
+      operationId: postAgentTextQuery
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app/api/v1/agent/text-query
+        deadline: 45.0
+      x-google-quota:
+        metricCosts:
+          agent-query-requests: 1
+      responses:
+        "200":
+          description: Grounded clinical guidance card
+  /api/v1/agent/text-query-async:
+    post:
+      summary: Async Background Clinical Query Job (202 Accepted)
+      operationId: postAgentTextQueryAsync
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app/api/v1/agent/text-query-async
+        deadline: 15.0
+      responses:
+        "202":
+          description: Enqueued job handle
+  /api/v1/reminders/trigger-check:
+    post:
+      summary: Evaluate Scheduled Intervals & Medication Times
+      operationId: postReminderTriggerCheck
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app/api/v1/reminders/trigger-check
+        deadline: 60.0
+      x-google-quota:
+        metricCosts:
+          reminder-cron-requests: 1
+      responses:
+        "200":
+          description: Dispatched reminder sweep results
+  /api/v1/reminders/preferences/{user_id}:
+    get:
+      summary: Fetch Caregiver Reminder Preferences
+      operationId: getReminderPreferences
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          type: string
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        "200":
+          description: NotificationPreferences JSON
+    put:
+      summary: Update Frequency & Medication Schedules
+      operationId: putReminderPreferences
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          type: string
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        "200":
+          description: Updated NotificationPreferences JSON
+  /api/v1/mcp/tools:
+    get:
+      summary: Discover Standardized MCP Tools (incl. Langfuse & RAGAS)
+      operationId: getMcpTools
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app/api/v1/mcp/tools
+      responses:
+        "200":
+          description: List of MCP tool schemas
+  /api/v1/mcp/call:
+    post:
+      summary: Execute MCP Tool Call
+      operationId: postMcpCall
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app/api/v1/mcp/call
+      responses:
+        "200":
+          description: Structured MCP tool output
+  /api/v1/jobs/{job_id}:
+    get:
+      summary: Poll Async Background Job Status
+      operationId: getAsyncJob
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          type: string
+      x-google-backend:
+        address: https://nicu-care-backend-612313214599.us-central1.run.app
+        path_translation: APPEND_PATH_TO_ADDRESS
+      responses:
+        "200":
+          description: Async job status & output

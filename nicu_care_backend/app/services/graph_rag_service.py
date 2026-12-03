@@ -5,7 +5,13 @@ and pluggable Neo4j AuraDB / Bolt driver integration.
 """
 import os
 import re
+import time
 from typing import Dict, List, Any, Optional, Tuple, Set
+
+from ..core.logging_config import get_stage_logger, log_stage_debug
+from ..core.concurrency import semaphore_pool
+
+logger = get_stage_logger("graph_rag")
 
 
 class ClinicalKnowledgeGraph:
@@ -172,44 +178,62 @@ class GraphRAGService:
         self.driver = None
         self.ensure_connected()
 
-    def ensure_connected(self) -> bool:
-        """Lazily connects or reconnects to Neo4j Aura Cloud."""
-        if self.driver:
-            return True
+    def ensure_connected(self, force_reconnect: bool = False) -> bool:
+        """Lazily connects or reconnects to Neo4j Aura Cloud with connectivity verification."""
+        if os.getenv("TESTING", "false").lower() == "true":
+            return False
+        if self.driver and not force_reconnect:
+            try:
+                self.driver.verify_connectivity()
+                return True
+            except Exception as e:
+                log_stage_debug(logger, "GRAPH_RAG", f"Existing Neo4j driver stale ({e}), reconnecting...")
+                try:
+                    self.driver.close()
+                except Exception:
+                    pass
+                self.driver = None
+
         if self.neo4j_uri and self.neo4j_password:
             try:
                 from neo4j import GraphDatabase
+                t0 = time.time()
                 self.driver = GraphDatabase.driver(
                     self.neo4j_uri,
                     auth=(self.neo4j_user, self.neo4j_password),
-                    max_connection_lifetime=300
+                    max_connection_lifetime=300,
+                    max_connection_pool_size=20,
+                    connection_acquisition_timeout=10.0,
                 )
                 self.driver.verify_connectivity()
-                print(f"[GraphRAG] Connected to Neo4j Aura at {self.neo4j_uri}")
+                ms = round((time.time() - t0) * 1000.0, 2)
+                log_stage_debug(logger, "GRAPH_RAG", f"Connected to Neo4j AuraDB at {self.neo4j_uri} in {ms}ms")
                 return True
             except Exception as e:
-                print(f"[GraphRAG] Neo4j Aura connection notice ({e}), using embedded clinical graph.")
+                log_stage_debug(logger, "GRAPH_RAG", f"Neo4j Aura connection notice ({e}), using embedded clinical graph.")
                 self.driver = None
                 return False
         return False
 
     def get_connection_status(self) -> Dict[str, Any]:
-        """Returns health and status of the Neo4j Aura property graph."""
+        """Returns live health, node count, and active labels of the Neo4j Aura property graph."""
         is_live = self.ensure_connected()
         if is_live and self.driver:
             try:
-                with self.driver.session() as session:
-                    res = session.run("MATCH (n) RETURN count(n) AS node_count")
-                    count = res.single()["node_count"]
-                    return {
-                        "status": "CONNECTED",
-                        "provider": "Neo4j AuraDB (Cloud Instance b3ba6fd2)",
-                        "uri": self.neo4j_uri,
-                        "total_nodes": count,
-                        "embedded_fallback_available": True
-                    }
+                with semaphore_pool.acquire_sync("neo4j_db"):
+                    with self.driver.session() as session:
+                        count = session.run("MATCH (n) RETURN count(n) AS node_count").single()["node_count"]
+                        labels = [r[0] for r in session.run("CALL db.labels()").values()]
+                        return {
+                            "status": "CONNECTED",
+                            "provider": "Neo4j AuraDB (Cloud Instance b3ba6fd2)",
+                            "uri": self.neo4j_uri,
+                            "total_nodes": count,
+                            "labels": labels,
+                            "embedded_fallback_available": True
+                        }
             except Exception as e:
-                pass
+                log_stage_debug(logger, "GRAPH_RAG", f"Neo4j status probe error: {e}")
 
         return {
             "status": "EMBEDDED_ACTIVE",
@@ -220,57 +244,63 @@ class GraphRAGService:
         }
 
     def query_graph_context(self, query: str) -> Dict[str, Any]:
-        """Queries the clinical property graph for multi-hop safety relations."""
+        """Queries Neo4j AuraDB (under semaphore control) for multi-hop safety & clinical guideline relations."""
+        t0 = time.time()
         self.ensure_connected()
         if self.driver:
             try:
                 q_lower = query.lower()
-                with self.driver.session() as session:
-                    cypher = """
-                    MATCH (s:Symptom)
-                    WHERE toLower($query) CONTAINS toLower(s.name)
-                       OR ($query CONTAINS 'green' AND s.name CONTAINS 'Green')
-                       OR ($query CONTAINS 'blue' AND s.name CONTAINS 'Cyanosis')
-                       OR ($query CONTAINS 'retraction' AND s.name CONTAINS 'Retractions')
-                       OR ($query CONTAINS 'fever' AND s.name CONTAINS 'Fever')
-                    MATCH (s)-[:INDICATES]->(d:Diagnosis)
-                    OPTIONAL MATCH (d)-[:ENFORCES_CONTRAINDICATION]->(c:Contraindication)
-                    OPTIONAL MATCH (d)-[:ESCALATES_TO]->(f:Facility)
-                    RETURN s.name AS symptom, d.name AS diagnosis,
-                           [x IN collect(DISTINCT c.name) WHERE x IS NOT NULL] AS contraindications,
-                           [fac IN collect(DISTINCT {name: f.name, phone: coalesce(f.phone, f.nicu_helpline)}) WHERE fac.name IS NOT NULL] AS facilities
-                    """
-                    result = session.run(cypher, parameters={"query": q_lower})
-                    records = [r.data() for r in result]
-                    if records:
-                        all_contras = []
-                        all_symptoms = []
-                        multi_hops = []
-                        escalations = []
-                        for rec in records:
-                            sym = rec["symptom"]
-                            diag = rec["diagnosis"]
-                            all_symptoms.append(sym)
-                            all_contras.extend(rec["contraindications"])
-                            for c in rec["contraindications"]:
-                                multi_hops.append(f"({sym}) -[INDICATES]-> ({diag}) -[ENFORCES_CONTRAINDICATION]-> ({c})")
-                            for fac in rec["facilities"]:
-                                escalations.append({"facility": fac["name"], "phone": fac.get("phone")})
-                                multi_hops.append(f"({sym}) -[INDICATES]-> ({diag}) -[ESCALATES_TO]-> ({fac['name']})")
+                with semaphore_pool.acquire_sync("neo4j_db"):
+                    with self.driver.session() as session:
+                        cypher = """
+                        MATCH (s:Symptom)
+                        WHERE toLower($query) CONTAINS toLower(s.name)
+                           OR ($query CONTAINS 'green' AND s.name CONTAINS 'Green')
+                           OR ($query CONTAINS 'blue' AND s.name CONTAINS 'Cyanosis')
+                           OR ($query CONTAINS 'retraction' AND s.name CONTAINS 'Retractions')
+                           OR ($query CONTAINS 'fever' AND s.name CONTAINS 'Fever')
+                        MATCH (s)-[:INDICATES]->(d:Diagnosis)
+                        OPTIONAL MATCH (d)-[:ENFORCES_CONTRAINDICATION]->(c:Contraindication)
+                        OPTIONAL MATCH (d)-[:ESCALATES_TO]->(f:Facility)
+                        RETURN s.name AS symptom, d.name AS diagnosis,
+                               [x IN collect(DISTINCT c.name) WHERE x IS NOT NULL] AS contraindications,
+                               [fac IN collect(DISTINCT {name: f.name, phone: coalesce(f.phone, f.nicu_helpline)}) WHERE fac.name IS NOT NULL] AS facilities
+                        """
+                        result = session.run(cypher, parameters={"query": q_lower})
+                        records = [r.data() for r in result]
+                        if records:
+                            all_contras = []
+                            all_symptoms = []
+                            multi_hops = []
+                            escalations = []
+                            for rec in records:
+                                sym = rec["symptom"]
+                                diag = rec["diagnosis"]
+                                all_symptoms.append(sym)
+                                all_contras.extend(rec["contraindications"])
+                                for c in rec["contraindications"]:
+                                    multi_hops.append(f"({sym}) -[INDICATES]-> ({diag}) -[ENFORCES_CONTRAINDICATION]-> ({c})")
+                                for fac in rec["facilities"]:
+                                    escalations.append({"facility": fac["name"], "phone": fac.get("phone")})
+                                    multi_hops.append(f"({sym}) -[INDICATES]-> ({diag}) -[ESCALATES_TO]-> ({fac['name']})")
 
-                        return {
-                            "has_graph_escalation": True,
-                            "active_symptoms": list(set(all_symptoms)),
-                            "contraindications": list(set(all_contras)),
-                            "multi_hop_paths": multi_hops,
-                            "escalation_targets": escalations,
-                            "source": "Neo4j AuraDB (Cloud Instance b3ba6fd2)",
-                        }
+                            ms = round((time.time() - t0) * 1000.0, 2)
+                            log_stage_debug(logger, "GRAPH_RAG", f"Neo4j multi-hop hit in {ms}ms: symptoms={all_symptoms}")
+                            return {
+                                "has_graph_escalation": True,
+                                "active_symptoms": list(set(all_symptoms)),
+                                "contraindications": list(set(all_contras)),
+                                "multi_hop_paths": multi_hops,
+                                "escalation_targets": escalations,
+                                "source": "Neo4j AuraDB (Cloud Instance b3ba6fd2)",
+                            }
             except Exception as e:
-                print(f"[GraphRAG] Live Neo4j query failed ({e}), using embedded graph fallback.")
+                log_stage_debug(logger, "GRAPH_RAG", f"Live Neo4j query notice ({e}), using embedded graph fallback.")
 
         # Fast, 100% reliable local embedded property graph
-        return self.local_graph.traverse_safety_path(query)
+        fallback_res = self.local_graph.traverse_safety_path(query)
+        log_stage_debug(logger, "GRAPH_RAG", f"Embedded graph traversal completed in {round((time.time()-t0)*1000.0, 2)}ms")
+        return fallback_res
 
 
 # Global Singleton Graph RAG Service

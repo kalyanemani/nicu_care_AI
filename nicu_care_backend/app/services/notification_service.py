@@ -27,30 +27,60 @@ from ..models.reminder import (
     SendTestReminderResponse
 )
 
+from ..core.logging_config import get_stage_logger, log_stage_debug
+from ..core.concurrency import semaphore_pool
+
+logger = get_stage_logger("notification_service")
+
 PREFS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "notification_preferences.json"
 LOGS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "notifications_log.json"
 PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
 
 
 class NotificationService:
-    """Manages reminder templates, multi-channel dispatch, and delivery audit logs."""
+    """Manages reminder templates, multi-channel dispatch, Firestore persistence, and delivery audit logs."""
 
     def __init__(self):
         self.prefs_file = PREFS_FILE
         self.logs_file = LOGS_FILE
         self._ensure_default_preferences()
 
-    # ── 1. Preferences Management ───────────────────────────────────────
+    # ── 1. Preferences Management (Firestore + Local JSON Fallback) ─────
     def _load_prefs(self) -> Dict[str, Dict[str, Any]]:
-        if not self.prefs_file.exists():
-            return {}
-        try:
-            return json.loads(self.prefs_file.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
+        from .firestore_service import firestore_service
+        local_prefs: Dict[str, Dict[str, Any]] = {}
+        if self.prefs_file.exists():
+            try:
+                local_prefs = json.loads(self.prefs_file.read_text(encoding="utf-8"))
+            except Exception:
+                local_prefs = {}
 
-    def _save_prefs(self, prefs: Dict[str, Dict[str, Any]]) -> None:
-        self.prefs_file.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+        if firestore_service.is_connected:
+            fs_prefs = firestore_service.get_all_notification_preferences()
+            if fs_prefs:
+                log_stage_debug(logger, "NOTIFICATION_PREFS", f"Loaded {len(fs_prefs)} preference profiles from Firestore")
+                # Merge Firestore over local
+                merged = {**local_prefs, **fs_prefs}
+                return merged
+            elif local_prefs:
+                for uid, pdata in local_prefs.items():
+                    firestore_service.save_notification_preferences(uid, pdata)
+        return local_prefs
+
+    def _save_prefs(self, prefs: Dict[str, Dict[str, Any]], changed_user_id: Optional[str] = None) -> None:
+        try:
+            self.prefs_file.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+        except Exception as e:
+            log_stage_debug(logger, "NOTIFICATION_PREFS", f"Local prefs write notice: {e}")
+
+        from .firestore_service import firestore_service
+        if firestore_service.is_connected:
+            if changed_user_id and changed_user_id in prefs:
+                firestore_service.save_notification_preferences(changed_user_id, prefs[changed_user_id])
+                log_stage_debug(logger, "NOTIFICATION_PREFS", f"Persisted preferences to Firestore for user={changed_user_id}")
+            else:
+                for uid, pdata in prefs.items():
+                    firestore_service.save_notification_preferences(uid, pdata)
 
     def _ensure_default_preferences(self) -> None:
         prefs = self._load_prefs()
@@ -64,6 +94,7 @@ class NotificationService:
                 "sms_enabled": True,
                 "feeding_interval_hours": 3.0,
                 "kmc_interval_hours": 4.0,
+                "timezone": "Asia/Kolkata",
                 "medication_reminder_enabled": True,
                 "medication_times": ["10:00 AM", "06:00 PM"],
                 "quiet_hours_enabled": False,
@@ -71,25 +102,79 @@ class NotificationService:
                 "quiet_hours_end": "06:00",
                 "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             }
-            self._save_prefs(prefs)
+            self._save_prefs(prefs, changed_user_id="usr_mother_01")
+
+    def get_all_preferences(self) -> Dict[str, NotificationPreferences]:
+        """Returns all registered NotificationPreferences keyed by user_id."""
+        raw = self._load_prefs()
+        result: Dict[str, NotificationPreferences] = {}
+        for uid, data in raw.items():
+            try:
+                result[uid] = NotificationPreferences(**data)
+            except Exception as e:
+                log_stage_debug(logger, "NOTIFICATION_PREFS", f"Skipping malformed preference '{uid}': {e}")
+        return result
 
     def get_preferences(self, user_id: str = "usr_mother_01") -> NotificationPreferences:
+        from .firestore_service import firestore_service
+        if firestore_service.is_connected:
+            fs_pref = firestore_service.get_notification_preferences(user_id)
+            if fs_pref:
+                try:
+                    return NotificationPreferences(**fs_pref)
+                except Exception:
+                    pass
         prefs = self._load_prefs()
         user_pref = prefs.get(user_id)
         if not user_pref:
-            # Fallback or default
             return NotificationPreferences(user_id=user_id)
         return NotificationPreferences(**user_pref)
+
+    def get_preferences_for_baby(self, baby_id: str, fallback_user_id: Optional[str] = None) -> NotificationPreferences:
+        """
+        Resolves active preferences for a baby_id across all user records.
+        Prevents mismatch when parent registers a new baby_id or updates frequency under their user_id.
+        """
+        all_prefs = self._load_prefs()
+        matches = []
+        for uid, data in all_prefs.items():
+            if data.get("baby_id") == baby_id:
+                matches.append(data)
+        if matches:
+            # Prefer most recently updated if multiple match
+            matches.sort(key=lambda x: x.get("last_updated", ""), reverse=True)
+            log_stage_debug(
+                logger,
+                "NOTIFICATION_PREFS",
+                f"Resolved preferences for baby={baby_id} -> user={matches[0].get('user_id')}, interval={matches[0].get('feeding_interval_hours')}h",
+                baby_id=baby_id,
+            )
+            return NotificationPreferences(**matches[0])
+
+        if fallback_user_id and fallback_user_id in all_prefs:
+            return NotificationPreferences(**all_prefs[fallback_user_id])
+        return self.get_preferences("usr_mother_01")
 
     def update_preferences(self, preferences: NotificationPreferences) -> NotificationPreferences:
         prefs = self._load_prefs()
         preferences.last_updated = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         prefs[preferences.user_id] = preferences.model_dump()
-        self._save_prefs(prefs)
+        self._save_prefs(prefs, changed_user_id=preferences.user_id)
+        log_stage_debug(
+            logger,
+            "NOTIFICATION_PREFS",
+            f"Updated preferences: interval={preferences.feeding_interval_hours}h, meds={len(preferences.scheduled_medications)}, tz={preferences.timezone}",
+            baby_id=preferences.baby_id,
+        )
         return preferences
 
-    # ── 2. Audit Log Management ─────────────────────────────────────────
-    def _load_logs(self) -> List[Dict[str, Any]]:
+    # ── 2. Audit Log Management (Firestore + Local JSON Fallback) ───────
+    def _load_logs(self, baby_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        from .firestore_service import firestore_service
+        if firestore_service.is_connected:
+            fs_logs = firestore_service.get_notifications_log(baby_id=baby_id, limit=200)
+            if fs_logs:
+                return fs_logs
         if not self.logs_file.exists():
             return []
         try:
@@ -97,11 +182,17 @@ class NotificationService:
         except Exception:
             return []
 
-    def _save_logs(self, logs: List[Dict[str, Any]]) -> None:
-        self.logs_file.write_text(json.dumps(logs[-300:], indent=2), encoding="utf-8")
+    def _save_logs(self, logs: List[Dict[str, Any]], new_record: Optional[Dict[str, Any]] = None) -> None:
+        try:
+            self.logs_file.write_text(json.dumps(logs[-300:], indent=2), encoding="utf-8")
+        except Exception:
+            pass
+        from .firestore_service import firestore_service
+        if firestore_service.is_connected and new_record:
+            firestore_service.save_notification_record(new_record)
 
     def get_history(self, baby_id: Optional[str] = None, limit: int = 50) -> List[NotificationRecord]:
-        logs = self._load_logs()
+        logs = self._load_logs(baby_id=baby_id)
         if baby_id:
             logs = [r for r in logs if r.get("baby_id") == baby_id]
         logs = sorted(logs, key=lambda x: x.get("timestamp", ""), reverse=True)
@@ -465,84 +556,85 @@ class NotificationService:
         email_status = "SKIPPED"
         sms_status = "SKIPPED"
 
-        # A. Email Dispatch
-        if channel in [NotificationChannel.EMAIL, NotificationChannel.BOTH] and prefs.email_enabled:
-            smtp_host = os.getenv("SMTP_HOST")
-            if smtp_host:
-                try:
-                    port = int(os.getenv("SMTP_PORT", 587))
-                    user = os.getenv("SMTP_USER", "")
-                    pw = os.getenv("SMTP_PASSWORD", "")
-                    msg = MIMEMultipart("alternative")
-                    msg["Subject"] = templates["title"]
-                    msg["From"] = user or "nicu-companion@rainbow.org"
-                    msg["To"] = email
-                    msg.attach(MIMEText(templates["sms"], "plain"))
-                    msg.attach(MIMEText(templates["html"], "html"))
+        with semaphore_pool.acquire_sync("notification_dispatch"):
+            # A. Email Dispatch
+            if channel in [NotificationChannel.EMAIL, NotificationChannel.BOTH] and prefs.email_enabled:
+                smtp_host = os.getenv("SMTP_HOST")
+                if smtp_host:
+                    try:
+                        port = int(os.getenv("SMTP_PORT", 587))
+                        user = os.getenv("SMTP_USER", "")
+                        pw = os.getenv("SMTP_PASSWORD", "")
+                        msg = MIMEMultipart("alternative")
+                        msg["Subject"] = templates["title"]
+                        msg["From"] = user or "nicu-companion@rainbow.org"
+                        msg["To"] = email
+                        msg.attach(MIMEText(templates["sms"], "plain"))
+                        msg.attach(MIMEText(templates["html"], "html"))
 
-                    with smtplib.SMTP(smtp_host, port, timeout=5) as server:
-                        if os.getenv("SMTP_USE_TLS", "true").lower() == "true":
-                            server.starttls()
-                        if user and pw:
-                            server.login(user, pw)
-                        server.sendmail(msg["From"], [email], msg.as_string())
-                    email_status = "SENT"
-                except Exception as e:
-                    email_status = f"FAILED: {str(e)[:60]}"
-            else:
-                email_status = "SIMULATED"
+                        with smtplib.SMTP(smtp_host, port, timeout=5) as server:
+                            if os.getenv("SMTP_USE_TLS", "true").lower() == "true":
+                                server.starttls()
+                            if user and pw:
+                                server.login(user, pw)
+                            server.sendmail(msg["From"], [email], msg.as_string())
+                        email_status = "SENT"
+                    except Exception as e:
+                        email_status = f"FAILED: {str(e)[:60]}"
+                else:
+                    email_status = "SIMULATED"
 
-        # B. SMS Dispatch
-        if channel in [NotificationChannel.SMS, NotificationChannel.BOTH] and prefs.sms_enabled:
-            account_sid = os.getenv("TWILIO_ACCOUNT_SID")
-            api_key = os.getenv("TWILIO_API_KEY")
-            api_secret = os.getenv("TWILIO_API_SECRET")
-            auth_token = os.getenv("TWILIO_AUTH_TOKEN")
-            from_num = os.getenv("TWILIO_PHONE_NUMBER")
-            fast2sms_key = os.getenv("FAST2SMS_API_KEY")
-            raw_phone = str(phone or "").strip()
+            # B. SMS Dispatch
+            if channel in [NotificationChannel.SMS, NotificationChannel.BOTH] and prefs.sms_enabled:
+                account_sid = os.getenv("TWILIO_ACCOUNT_SID")
+                api_key = os.getenv("TWILIO_API_KEY")
+                api_secret = os.getenv("TWILIO_API_SECRET")
+                auth_token = os.getenv("TWILIO_AUTH_TOKEN")
+                from_num = os.getenv("TWILIO_PHONE_NUMBER")
+                fast2sms_key = os.getenv("FAST2SMS_API_KEY")
+                raw_phone = str(phone or "").strip()
 
-            has_twilio = (account_sid and (auth_token or (api_key and api_secret))) and from_num
+                has_twilio = (account_sid and (auth_token or (api_key and api_secret))) and from_num
 
-            if has_twilio and raw_phone:
-                try:
-                    import requests
-                    target_phone = raw_phone if raw_phone.startswith("+") else f"+{raw_phone}"
-                    auth_tuple = (api_key, api_secret) if (api_key and api_secret) else (account_sid, auth_token)
-                    url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json"
-                    r = requests.post(
-                        url,
-                        data={"From": from_num, "To": target_phone, "Body": templates["sms"]},
-                        auth=auth_tuple,
-                        timeout=5
-                    )
-                    sms_status = "SENT" if r.status_code in [200, 201] else f"FAILED: {r.status_code} ({r.text[:60]})"
-                except Exception as e:
-                    sms_status = f"FAILED: {str(e)[:60]}"
-            elif fast2sms_key and raw_phone:
-                try:
-                    import requests
-                    clean_phone = re.sub(r'[^0-9]', '', raw_phone)
-                    if clean_phone.startswith("91") and len(clean_phone) > 10:
-                        clean_phone = clean_phone[2:]
-                    url = "https://www.fast2sms.com/dev/bulkV2"
-                    payload = {
-                        "route": "q",
-                        "message": templates["sms"],
-                        "language": "english",
-                        "flash": 0,
-                        "numbers": clean_phone,
-                    }
-                    headers = {
-                        "authorization": fast2sms_key,
-                        "Content-Type": "application/x-www-form-urlencoded"
-                    }
-                    r = requests.post(url, data=payload, headers=headers, timeout=5)
-                    sms_status = "SENT" if (r.status_code == 200 and r.json().get("return") is True) else f"FAILED: {r.text[:50]}"
-                except Exception as e:
-                    sms_status = f"FAILED: {str(e)[:60]}"
-            else:
-                sms_status = "SIMULATED"
+                if has_twilio and raw_phone:
+                    try:
+                        import requests
+                        target_phone = raw_phone if raw_phone.startswith("+") else f"+{raw_phone}"
+                        auth_tuple = (api_key, api_secret) if (api_key and api_secret) else (account_sid, auth_token)
+                        url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json"
+                        r = requests.post(
+                            url,
+                            data={"From": from_num, "To": target_phone, "Body": templates["sms"]},
+                            auth=auth_tuple,
+                            timeout=5
+                        )
+                        sms_status = "SENT" if r.status_code in [200, 201] else f"FAILED: {r.status_code} ({r.text[:60]})"
+                    except Exception as e:
+                        sms_status = f"FAILED: {str(e)[:60]}"
+                elif fast2sms_key and raw_phone:
+                    try:
+                        import requests
+                        clean_phone = re.sub(r'[^0-9]', '', raw_phone)
+                        if clean_phone.startswith("91") and len(clean_phone) > 10:
+                            clean_phone = clean_phone[2:]
+                        url = "https://www.fast2sms.com/dev/bulkV2"
+                        payload = {
+                            "route": "q",
+                            "message": templates["sms"],
+                            "language": "english",
+                            "flash": 0,
+                            "numbers": clean_phone,
+                        }
+                        headers = {
+                            "authorization": fast2sms_key,
+                            "Content-Type": "application/x-www-form-urlencoded"
+                        }
+                        r = requests.post(url, data=payload, headers=headers, timeout=5)
+                        sms_status = "SENT" if (r.status_code == 200 and r.json().get("return") is True) else f"FAILED: {r.text[:50]}"
+                    except Exception as e:
+                        sms_status = f"FAILED: {str(e)[:60]}"
+                else:
+                    sms_status = "SIMULATED"
 
         overall_status = NotificationStatus.SENT if (email_status == "SENT" or sms_status == "SENT") else NotificationStatus.SIMULATED
 
@@ -566,9 +658,16 @@ class NotificationService:
             }
         )
 
+        rec_dict = record.model_dump()
         logs = self._load_logs()
-        logs.append(record.model_dump())
-        self._save_logs(logs)
+        logs.append(rec_dict)
+        self._save_logs(logs, new_record=rec_dict)
+        log_stage_debug(
+            logger,
+            "NOTIFICATION_DISPATCH",
+            f"Dispatched {category.value} notification status={overall_status.value} (email={email_status}, sms={sms_status})",
+            baby_id=baby_id,
+        )
 
         return record
 

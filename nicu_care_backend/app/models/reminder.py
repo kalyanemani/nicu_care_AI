@@ -60,7 +60,8 @@ class NotificationPreferences(BaseModel):
     phone_number: str = "+919876543210"
     email_enabled: bool = True
     sms_enabled: bool = True
-    feeding_interval_hours: float = Field(default=3.0, ge=0.5, le=6.0, description="Interval between feeds in hours (supports 0.5h, 1.0h hourly alerts up to 6.0h)")
+    feeding_interval_hours: float = Field(default=3.0, ge=0.25, le=8.0, description="Interval between feeds in hours (supports 0.25h, 0.5h, 1.0h hourly alerts up to 8.0h)")
+    timezone: str = Field(default="Asia/Kolkata", description="Caregiver local IANA timezone for accurate medication & cron triggers")
     feeding_volume_range: str = Field(default="45-54 mL", description="Configured feeding volume range or manual volume target")
     target_volume_ml: float = Field(default=50.0, description="Manual or baseline volume in mL")
     kmc_interval_hours: float = Field(default=4.0, ge=1.0, le=12.0, description="Interval between Kangaroo Mother Care sessions")

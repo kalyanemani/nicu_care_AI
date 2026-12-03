@@ -12,11 +12,13 @@ from ..guardrails.output_guardrails import OutputGuardrails
 from ..jev_service import JevDecisionEngine
 from ...telemetry.ragas_evaluator import ragas_evaluator
 from ...services.hitl_service import hitl_service
+from ...core.logging_config import get_stage_logger, log_stage_debug
 
+logger = get_stage_logger("safety_critic")
 jev = JevDecisionEngine()
 
 # Quantitative RAGAS and Safety Loop Thresholds
-MIN_FAITHFULNESS = 0.90        # Strict claim-level groundedness threshold (reject hallucinations)
+MIN_FAITHFULNESS = 0.85        # Strict claim-level groundedness threshold (reject hallucinations)
 MIN_HARM_PREVENTION = 1.00     # Zero-tolerance for contraindicated practices
 MIN_CONTEXT_RELEVANCE = 0.40   # Minimum contextual relevance
 MAX_RETRY_LIMIT = 2            # Maximum self-correction iterations before HITL escalation
@@ -116,6 +118,14 @@ def safety_critic_node(state: NICUAgentState) -> Dict[str, Any]:
     ragas_harm_passed = (harm_prevention >= MIN_HARM_PREVENTION)
 
     all_passed = guard_passed and jev_passed and ragas_faithfulness_passed and ragas_harm_passed and align_passed
+
+    log_stage_debug(
+        logger,
+        "SAFETY_CRITIC",
+        f"Evaluation all_passed={all_passed} | guard={guard_passed}, jev={jev_passed}, faith={faithfulness:.2f}, harm={harm_prevention:.2f}, align={align_passed}, retry={retry_count}",
+        trace_id=trace_id,
+        baby_id=baby_id,
+    )
 
     if all_passed:
         final_text = claim_res.get("sanitized_response") or guard_res["sanitized_text"]

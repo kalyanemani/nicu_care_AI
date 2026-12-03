@@ -37,6 +37,8 @@ class NICUAgentState(TypedDict):
     logged_entry_summary: Optional[str]
 
     # ── Candidate Draft & Validation Loop ─────────────────────────────
+    optimized_query: Optional[str]
+    token_analysis: Optional[Dict[str, Any]]
     draft_response: str
     voice_summary: str
     safety_approved: bool
@@ -44,6 +46,8 @@ class NICUAgentState(TypedDict):
     critique_notes: Optional[str]
     retry_count: int
     loop_iteration: int
+    validator_approved: Optional[bool]
+    validator_report: Optional[Dict[str, Any]]
 
     # ── Output Guardrails & Final Delivery ────────────────────────────
     output_guardrail_passed: bool

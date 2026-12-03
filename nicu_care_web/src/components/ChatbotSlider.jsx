@@ -40,7 +40,6 @@ export default function ChatbotSlider({ baby }) {
   const [inputValue, setInputValue] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [selectedModel, setSelectedModel] = useState("gemini-1.5-flash");
   const messagesEndRef = useRef(null);
 
   // Speech Recognition Setup
@@ -125,7 +124,7 @@ export default function ChatbotSlider({ baby }) {
     setLoading(true);
 
     try {
-      const resp = await agentApi.sendQuery(query, babyId, selectedModel, selectedLanguage);
+      const resp = await agentApi.sendQuery(query, babyId, null, selectedLanguage);
       const assistantText = resp.text_card || resp.draft_response || "Clinical guidance processed.";
       const voiceSummary = resp.voice_summary || assistantText;
 
@@ -134,7 +133,6 @@ export default function ChatbotSlider({ baby }) {
         sender: "assistant",
         text: assistantText,
         voice: voiceSummary,
-        modelUsed: resp.model_used || selectedModel,
         isEmergency: resp.is_emergency,
         language: resp.detected_language || selectedLanguage
       };
@@ -320,7 +318,7 @@ export default function ChatbotSlider({ baby }) {
             </button>
           </div>
 
-          {/* Sub Toolbar: Model Selection & Language Option Selector */}
+          {/* Sub Toolbar: Language Option Selector */}
           <div style={{
             padding: "8px 14px",
             background: "#f8fafc",
@@ -331,30 +329,9 @@ export default function ChatbotSlider({ baby }) {
             fontSize: "11px",
             gap: "8px"
           }}>
-            {/* Model Selector */}
-            <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-              <Cpu size={13} color="#64748b" />
-              <select
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                style={{
-                  padding: "3px 8px",
-                  borderRadius: "6px",
-                  border: "1px solid #0f766e",
-                  fontSize: "11px",
-                  fontWeight: "600",
-                  color: "#0f766e",
-                  background: "#f0fdfa",
-                  outline: "none",
-                  cursor: "pointer"
-                }}
-              >
-                <option value="gemini-1.5-flash">✨ Gemini 1.5 Flash (GCP Cloud)</option>
-                <option value="gemini-2.0-flash">🚀 Gemini 2.0 Flash (GCP Cloud)</option>
-                <option value="medgemma1.5:latest">🩺 MedGemma 1.5 (Pediatric Clinical)</option>
-                <option value="qwen2.5:3b">⚡ Qwen 2.5 (Fast Local)</option>
-              </select>
-            </div>
+            <span style={{ fontWeight: "600", color: "#475569" }}>
+              🩺 Clinical Care Companion
+            </span>
 
             {/* Language Selector */}
             <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
@@ -467,15 +444,7 @@ export default function ChatbotSlider({ baby }) {
                         color: "#64748b"
                       }}>
                         <span>
-                          {(() => {
-                            const raw = m.modelUsed || "";
-                            if (raw.toLowerCase().includes("gemini-2")) return "🚀 Gemini 2.0 Flash (GCP)";
-                            if (raw.toLowerCase().includes("gemini")) return "✨ Gemini 1.5 Flash (GCP)";
-                            if (raw.toLowerCase().includes("medgemma")) return "🩺 MedGemma 1.5";
-                            if (raw.toLowerCase().includes("qwen")) return "⚡ Qwen 2.5";
-                            if (raw.toLowerCase().includes("protocol") || raw.toLowerCase().includes("mcp")) return "📋 AAP / WHO Clinical Protocol";
-                            return raw ? `Model: ${raw.split(":")[0]}` : "AAP / WHO Verified";
-                          })()}
+                          📋 AAP / WHO Verified Guidance
                         </span>
                         {/* Optional Manual Read-Aloud Button */}
                         <button

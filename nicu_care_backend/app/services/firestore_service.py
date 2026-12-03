@@ -203,6 +203,96 @@ class FirestoreService:
             logger.warning(f"Firestore save_wiki_section error: {e}")
             return False
 
+    # ── Reminders, Preferences & Scheduler State (Cross-Instance Persistence) ─
+
+    def get_all_notification_preferences(self) -> Dict[str, Dict[str, Any]]:
+        """Loads all user notification preferences from Firestore."""
+        if not self.is_connected:
+            return {}
+        try:
+            docs = self.db.collection("notification_preferences").stream()
+            return {doc.id: doc.to_dict() for doc in docs if doc.exists}
+        except Exception as e:
+            logger.warning(f"Firestore get_all_notification_preferences error: {e}")
+            return {}
+
+    def get_notification_preferences(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieves notification preferences for a single user."""
+        if not self.is_connected:
+            return None
+        try:
+            doc = self.db.collection("notification_preferences").document(user_id).get()
+            return doc.to_dict() if doc.exists else None
+        except Exception as e:
+            logger.warning(f"Firestore get_notification_preferences error: {e}")
+            return None
+
+    def save_notification_preferences(self, user_id: str, prefs_data: Dict[str, Any]) -> bool:
+        """Persists notification preferences to Firestore."""
+        if not self.is_connected:
+            return False
+        try:
+            self.db.collection("notification_preferences").document(user_id).set(prefs_data, merge=True)
+            return True
+        except Exception as e:
+            logger.warning(f"Firestore save_notification_preferences error: {e}")
+            return False
+
+    def get_notifications_log(self, baby_id: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+        """Retrieves notification audit log entries from Firestore."""
+        if not self.is_connected:
+            return []
+        try:
+            query = self.db.collection("notifications_log")
+            if baby_id:
+                query = query.where("baby_id", "==", baby_id)
+            docs = query.stream()
+            records = [doc.to_dict() for doc in docs if doc.exists]
+            records.sort(key=lambda x: x.get("timestamp", ""), reverse=True)
+            return records[:limit]
+        except Exception as e:
+            logger.warning(f"Firestore get_notifications_log error: {e}")
+            return []
+
+    def save_notification_record(self, record_data: Dict[str, Any]) -> bool:
+        """Persists a dispatched notification audit record to Firestore."""
+        if not self.is_connected:
+            return False
+        try:
+            rec_id = record_data.get("id") or f"notif_{id(record_data)}"
+            self.db.collection("notifications_log").document(rec_id).set(record_data, merge=True)
+            return True
+        except Exception as e:
+            logger.warning(f"Firestore save_notification_record error: {e}")
+            return False
+
+    def get_scheduler_dispatch_state(self) -> Dict[str, str]:
+        """Retrieves cross-instance scheduler deduplication timestamps."""
+        if not self.is_connected:
+            return {}
+        try:
+            doc = self.db.collection("system_state").document("reminder_scheduler").get()
+            if doc.exists:
+                return doc.to_dict().get("last_dispatched", {})
+            return {}
+        except Exception as e:
+            logger.warning(f"Firestore get_scheduler_dispatch_state error: {e}")
+            return {}
+
+    def save_scheduler_dispatch_state(self, state_map: Dict[str, str]) -> bool:
+        """Saves cross-instance scheduler deduplication timestamps."""
+        if not self.is_connected:
+            return False
+        try:
+            self.db.collection("system_state").document("reminder_scheduler").set(
+                {"last_dispatched": state_map, "updated_at": firestore.SERVER_TIMESTAMP},
+                merge=True,
+            )
+            return True
+        except Exception as e:
+            logger.warning(f"Firestore save_scheduler_dispatch_state error: {e}")
+            return False
+
 
 # Global singleton
 firestore_service = FirestoreService()

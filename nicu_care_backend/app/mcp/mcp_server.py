@@ -192,6 +192,44 @@ class NICUMCPServer:
                     "required": ["action"],
                 },
             },
+            {
+                "name": "mcp_langfuse_metrics_fetcher",
+                "description": "Fetches live Langfuse observability traces, RAGAS scores, latency p50/p95, and token savings telemetry via Langfuse REST API & local metrics store.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "default": 10},
+                        "baby_id": {"type": "string", "description": "Optional filter by baby_id"},
+                    },
+                },
+            },
+            {
+                "name": "mcp_ragas_evaluator",
+                "description": "Evaluates clinical faithfulness, harm prevention, answer relevance, and retrieval quality using the RAGAS evaluator.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "response_text": {"type": "string"},
+                        "retrieved_chunks": {"type": "array", "items": {"type": "object"}, "default": []},
+                        "is_emergency": {"type": "boolean", "default": False},
+                        "intent": {"type": "string", "default": "CLINICAL_QA"},
+                    },
+                    "required": ["query", "response_text"],
+                },
+            },
+            {
+                "name": "mcp_analyze_query_tokens",
+                "description": "Analyzes a query and optional context to identify unnecessary filler, duplicate, or off-topic tokens and calculate token optimization savings.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "wiki_context": {"type": "string", "default": ""},
+                    },
+                    "required": ["query"],
+                },
+            },
         ]
 
     def call_tool(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -351,8 +389,82 @@ class NICUMCPServer:
             prefs = notification_service.get_preferences(arguments.get("user_id", "usr_mother_01"))
             return {"content": [{"type": "text", "text": json.dumps(prefs.model_dump(), indent=2)}]}
 
+        elif name == "mcp_langfuse_metrics_fetcher":
+            res = self._fetch_langfuse_and_telemetry_metrics(
+                limit=int(arguments.get("limit", 10)),
+                baby_id=arguments.get("baby_id"),
+            )
+            return {"content": [{"type": "text", "text": json.dumps(res, default=str, indent=2)}]}
+
+        elif name == "mcp_ragas_evaluator":
+            from ..telemetry.ragas_evaluator import ragas_evaluator
+            chunks = arguments.get("retrieved_chunks") or []
+            if not chunks and arguments.get("response_text"):
+                # Default context grounding envelope for structural evaluation
+                chunks = []
+            scores = ragas_evaluator.evaluate_full_turn(
+                query=arguments.get("query", ""),
+                retrieved_chunks=chunks,
+                response_text=arguments.get("response_text", ""),
+                is_emergency=bool(arguments.get("is_emergency", False)),
+                red_flag_triggered=bool(arguments.get("is_emergency", False)),
+            )
+            return {"content": [{"type": "text", "text": json.dumps(scores, default=str, indent=2)}]}
+
+        elif name == "mcp_analyze_query_tokens":
+            from ..agent.nodes.token_analyzer import TokenAnalyzerAgent
+            analysis = TokenAnalyzerAgent.analyze_and_prune(
+                raw_query=arguments.get("query", ""),
+                wiki_context=arguments.get("wiki_context", ""),
+            )
+            return {"content": [{"type": "text", "text": json.dumps(analysis, default=str, indent=2)}]}
+
         else:
             raise ValueError(f"Unknown MCP tool: {name}")
+
+    def _fetch_langfuse_and_telemetry_metrics(self, limit: int = 10, baby_id: Optional[str] = None) -> Dict[str, Any]:
+        """Retrieves rolling RAGAS/latency metrics from Langfuse API (if configured) and local OTel telemetry."""
+        import os
+        import base64
+        import urllib.request
+        from ..telemetry.tracer import tracer
+        from ..telemetry.metrics_store import metrics_store
+
+        summary = metrics_store.compute_summary(max_traces=50)
+        traces = tracer.get_recent_traces(limit=limit)
+        if baby_id:
+            traces = [t for t in traces if t.get("baby_id") == baby_id]
+
+        langfuse_live = {"connected": False, "recent_traces_count": 0, "host": tracer.langfuse.host}
+        pk = tracer.langfuse.pk or os.getenv("LANGFUSE_PUBLIC_KEY")
+        sk = tracer.langfuse.sk or os.getenv("LANGFUSE_SECRET_KEY")
+
+        if pk and sk and os.getenv("TESTING", "false").lower() != "true":
+            try:
+                auth = base64.b64encode(f"{pk}:{sk}".encode()).decode()
+                req = urllib.request.Request(
+                    f"{tracer.langfuse.host}/api/public/traces?limit={min(limit, 10)}",
+                    headers={"Authorization": f"Basic {auth}"},
+                )
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    if resp.status == 200:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        lf_items = data.get("data", [])
+                        langfuse_live = {
+                            "connected": True,
+                            "host": tracer.langfuse.host,
+                            "recent_traces_count": len(lf_items),
+                            "sample_trace_ids": [item.get("id") for item in lf_items[:5]],
+                        }
+            except Exception as e:
+                langfuse_live["notice"] = str(e)[:120]
+
+        return {
+            "langfuse_connected": langfuse_live.get("connected", False) or tracer.langfuse.enabled,
+            "langfuse_live": langfuse_live,
+            "summary": summary,
+            "local_traces_returned": len(traces),
+        }
 
     def _deep_external_search(self, query: str, baby_id: str, min_relevance: float, max_iterations: int) -> Dict[str, Any]:
         """Iterative loop that refines search queries until relevant clinical context is found."""
