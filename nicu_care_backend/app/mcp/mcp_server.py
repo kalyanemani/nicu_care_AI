@@ -230,6 +230,18 @@ class NICUMCPServer:
                     "required": ["query"],
                 },
             },
+            {
+                "name": "mcp_triage_incident_logs",
+                "description": "AI Log & Stack-Trace Triage Agent: inspects structured debug logs or raw stack traces via pattern recognition and produces root-cause analysis and remediations.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "default": 100},
+                        "environment": {"type": "string", "default": "staging"},
+                        "raw_log_lines": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
         ]
 
     def call_tool(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -418,6 +430,15 @@ class NICUMCPServer:
                 wiki_context=arguments.get("wiki_context", ""),
             )
             return {"content": [{"type": "text", "text": json.dumps(analysis, default=str, indent=2)}]}
+
+        elif name == "mcp_triage_incident_logs":
+            from ..agent.log_triage_agent import LogTriageAgent
+            report = LogTriageAgent.analyze_logs(
+                raw_log_lines=arguments.get("raw_log_lines"),
+                limit=int(arguments.get("limit", 100)),
+                environment=str(arguments.get("environment", "staging")),
+            )
+            return {"content": [{"type": "text", "text": json.dumps(report, default=str, indent=2)}]}
 
         else:
             raise ValueError(f"Unknown MCP tool: {name}")

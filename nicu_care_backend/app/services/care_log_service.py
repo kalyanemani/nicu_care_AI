@@ -70,6 +70,11 @@ class CareLogService:
             reminder_scheduler.clear_throttle_for_baby(entry.baby_id, category_prefix="FEEDING")
         except Exception:
             pass
+        try:
+            from .event_bus import event_bus
+            event_bus.publish("FEED_LOGGED", entry.baby_id, {"entry_id": entry.entry_id, "volume_ml": entry.volume_ml, "feed_type": entry.feed_type})
+        except Exception:
+            pass
         return entry
 
     def get_feeds(self, baby_id: str, since_hours: Optional[int] = None) -> List[FeedingEntry]:

@@ -1,0 +1,100 @@
+[
+  {
+    "id": "notif_cd0f56ae20",
+    "timestamp": "2026-12-06 16:53:15",
+    "baby_id": "baby_aarav_280e",
+    "user_id": "usr_2a47a81c",
+    "recipient_email": "mother_aarav@example.com",
+    "recipient_phone": "+919876543210",
+    "channel": "both",
+    "category": "MATERNAL_WELLBEING",
+    "title": "\ud83c\udf38 [Mother's Well-being] Rest, Hydration & Sleep Window for Mama",
+    "message_sms": "[NICU Mama Well-being] Baby Your Baby is safely fed and resting! Now it's your turn, Mama: Drink 1 full glass of water, rest your eyes, or take a 45-min restorative nap. Your rest protects your health & breast milk production. You are doing amazing!",
+    "message_html": "<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #fff1f2; padding: 20px; color: #1e293b; }\n  .card { max-width: 580px; margin: auto; background: white; border-radius: 12px; border: 1px solid #fecdd3; overflow: hidden; }\n  .header { background: linear-gradient(135deg, #e11d48, #be123c); color: white; padding: 22px; text-align: center; }\n  .content { padding: 24px; }\n  .box { background: #fff1f2; border-left: 4px solid #e11d48; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }\n  ul { padding-left: 20px; line-height: 1.6; color: #4c0519; }\n  .footer { background: #fff5f5; padding: 14px; text-align: center; font-size: 12px; color: #9f1239; }\n</style>\n</head>\n<body>\n<div class=\"card\">\n  <div class=\"header\">\n    <h2>\ud83c\udf38 Mother's Rest & Well-Being Check</h2>\n    <p>POSTPARTUM MATERNAL CARE \u2022 NURTURING THE CAREGIVER</p>\n  </div>\n  <div class=\"content\">\n    <p>Dear Mama,</p>\n    <div class=\"box\">\n      <strong>Your Rest Target:</strong> Your Baby is fed and safe. Take this window to rest or sleep for 45\u201360 minutes.\n    </div>\n    <h3>Maternal Wellness Self-Care:</h3>\n    <ul>\n      <li><strong>Immediate Hydration:</strong> Drink 250\u2013300 mL of water or nourishing warm fluids right now.</li>\n      <li><strong>Sleep When Baby Sleeps:</strong> Even a 30-minute closed-eye restorative rest resets maternal cortisol and boosts prolactin.</li>\n      <li><strong>Nourishment:</strong> Have a protein-rich snack (nuts, fruit, warm milk).</li>\n      <li><strong>Mental Health:</strong> Caring for a post-NICU infant is intense. Give yourself grace\u2014you are doing extraordinary work!</li>\n    </ul>\n  </div>\n  <div class=\"footer\">NICU HomeCare AI \u2022 Dedicated to Maternal & Infant Health</div>\n</div>\n</body>\n</html>",
+    "status": "SIMULATED",
+    "metadata": {
+      "email_delivery": "SIMULATED",
+      "sms_delivery": "SIMULATED",
+      "details": {
+        "rest_target": "45-60 min restorative rest window & 250 mL hydration",
+        "interval_hours": 3.0
+      }
+    },
+    "_ingested_at": "2026-12-06T12:01:52.284213+00:00",
+    "_layer": "bronze"
+  },
+  {
+    "id": "notif_ace73182a1",
+    "timestamp": "2026-12-06 16:53:15",
+    "baby_id": "baby_aarav_86fd",
+    "user_id": "usr_9f840d73",
+    "recipient_email": "test_30fb2e@example.com",
+    "recipient_phone": "+919876543210",
+    "channel": "both",
+    "category": "FEEDING",
+    "title": "\ud83c\udf7c [NICU Care Alert] Time for Your Baby's Scheduled Feed (45\u201354 mL)",
+    "message_sms": "[NICU Alert] Time for Your Baby's 04:53 PM Feed! Target: 45\u201354 mL fortified breast milk. Paced upright feed, burp frequently. 24/7 NICU Helpline: 040-49694969",
+    "message_html": "<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 20px; background-color: #f8fafc; color: #1e293b; }\n  .card { max-width: 580px; margin: auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }\n  .header { background: linear-gradient(135deg, #0284c7, #0369a1); color: white; padding: 24px; text-align: center; }\n  .header h2 { margin: 0; font-size: 22px; font-weight: 700; }\n  .header p { margin: 6px 0 0 0; opacity: 0.9; font-size: 13px; letter-spacing: 0.5px; }\n  .content { padding: 24px; }\n  .alert-pill { display: inline-block; background: #e0f2fe; color: #0369a1; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; margin-bottom: 16px; }\n  .box { background: #f0f9ff; border-left: 4px solid #0284c7; padding: 14px 16px; border-radius: 4px; margin: 16px 0; }\n  .stat-grid { display: flex; gap: 12px; margin: 16px 0; }\n  .stat { flex: 1; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; text-align: center; }\n  .stat-val { font-size: 20px; font-weight: 700; color: #0284c7; }\n  .stat-lbl { font-size: 11px; color: #64748b; text-transform: uppercase; margin-top: 4px; }\n  ul { padding-left: 20px; line-height: 1.6; color: #334155; }\n  .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; }\n  .btn { display: inline-block; background: #0284c7; color: white; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; margin-top: 10px; }\n</style>\n</head>\n<body>\n<div class=\"card\">\n  <div class=\"header\">\n    <h2>\ud83c\udf7c Scheduled Feeding Reminder</h2>\n    <p>NICU HOMECARE AI \u2022 PRETERM CLINICAL COMPANION</p>\n  </div>\n  <div class=\"content\">\n    <div class=\"alert-pill\">\u23f0 Interval Target (04:53 PM)</div>\n    <p>Hello, it is time for <strong>Your Baby's</strong> scheduled feeding.</p>\n    \n    <div class=\"box\">\n      <strong>Recommended Feed Volume Target:</strong> <span style=\"font-size: 18px; color: #0284c7; font-weight: bold;\">45\u201354 mL</span> fortified breast milk (24 kcal/oz).\n    </div>\n\n    <h3>Clinical Care Instructions (AAP / WHO Protocol):</h3>\n    <ul>\n      <li><strong>Paced Bottle Feeding:</strong> Hold baby in a semi-upright position with the bottle horizontal to prevent swallowing air or gulping.</li>\n      <li><strong>Mid-Feed Burping:</strong> Gently burp after every 15\u201320 mL to relieve trapped gastric air.</li>\n      <li><strong>Satiety Cues:</strong> If baby pushes bottle away, slows sucking, or falls into calm sleep, do not force them to finish.</li>\n      <li><strong>Safe Sleep Post-Feed:</strong> Keep baby upright for 15 minutes before placing Back to Sleep in an empty crib.</li>\n    </ul>\n\n    <div style=\"text-align: center; margin: 20px 0;\">\n      <a href=\"tel:04049694969\" class=\"btn\">\ud83d\udea8 24/7 NICU Helpline: 040-49694969</a>\n    </div>\n  </div>\n  <div class=\"footer\">\n    Sent automatically by NICU HomeCare AI \u2022 Dedicated to Your Baby's Growth & Thermal Stability\n  </div>\n</div>\n</body>\n</html>",
+    "status": "SIMULATED",
+    "metadata": {
+      "email_delivery": "SIMULATED",
+      "sms_delivery": "SIMULATED",
+      "details": {
+        "target_volume_ml": 50.0,
+        "feeding_volume_range": "45\u201354 mL",
+        "last_feed_time": "None recorded today"
+      }
+    },
+    "_ingested_at": "2026-12-06T12:01:52.284213+00:00",
+    "_layer": "bronze"
+  },
+  {
+    "id": "notif_aef8ad0f92",
+    "timestamp": "2026-12-06 16:53:15",
+    "baby_id": "baby_aarav_86fd",
+    "user_id": "usr_9f840d73",
+    "recipient_email": "test_30fb2e@example.com",
+    "recipient_phone": "+919876543210",
+    "channel": "both",
+    "category": "KMC_SESSION",
+    "title": "\ud83e\udd98 [NICU Care Alert] Kangaroo Mother Care (Skin-to-Skin) Session for Your Baby",
+    "message_sms": "[NICU Alert] Time for Your Baby's Skin-to-Skin KMC Session! WHO recommends min 60 continuous minutes upright on bare chest. Keep room at 22-24\u00b0C. Helpline: 040-49694969",
+    "message_html": "<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 20px; background-color: #f8fafc; color: #1e293b; }\n  .card { max-width: 580px; margin: auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; }\n  .header { background: linear-gradient(135deg, #059669, #047857); color: white; padding: 24px; text-align: center; }\n  .content { padding: 24px; }\n  .box { background: #ecfdf5; border-left: 4px solid #059669; padding: 14px 16px; border-radius: 4px; margin: 16px 0; }\n  ul { padding-left: 20px; line-height: 1.6; color: #334155; }\n  .footer { background: #f1f5f9; padding: 16px; text-align: center; font-size: 12px; color: #64748b; }\n</style>\n</head>\n<body>\n<div class=\"card\">\n  <div class=\"header\">\n    <h2>\ud83e\udd98 Kangaroo Mother Care (KMC) Time</h2>\n    <p>RAINBOW CHILDREN'S HOSPITAL \u2022 THERMAL CARE</p>\n  </div>\n  <div class=\"content\">\n    <p>Hello, it is time for <strong>Your Baby's</strong> daily Kangaroo Mother Care session.</p>\n    <div class=\"box\">\n      <strong>Target Duration:</strong> Minimum 60 continuous minutes (WHO Clinical Standard).\n    </div>\n    <h3>KMC Best Practice Checklist:</h3>\n    <ul>\n      <li>Place baby diapered and upright against your bare chest in the frog-leg position.</li>\n      <li>Turn baby's head gently to one side with airway completely open and clear.</li>\n      <li>Cover baby with a warm cotton wrap or blanket. Ensure nursery room is comfortably warm (22\u00b0C to 24\u00b0C).</li>\n      <li>Skin-to-skin stabilizes preterm heart rate, oxygenation, and accelerates neurodevelopment.</li>\n    </ul>\n  </div>\n  <div class=\"footer\">NICU HomeCare AI \u2022 Safe Thermal & Kangaroo Care Protocol</div>\n</div>\n</body>\n</html>",
+    "status": "SIMULATED",
+    "metadata": {
+      "email_delivery": "SIMULATED",
+      "sms_delivery": "SIMULATED",
+      "details": {
+        "target_minutes": 60,
+        "last_kmc_time": "None today",
+        "remaining_hours": 3.0
+      }
+    },
+    "_ingested_at": "2026-12-06T12:01:52.284213+00:00",
+    "_layer": "bronze"
+  },
+  {
+    "id": "notif_cf9e4105c1",
+    "timestamp": "2026-12-06 16:53:15",
+    "baby_id": "baby_aarav_86fd",
+    "user_id": "usr_9f840d73",
+    "recipient_email": "test_30fb2e@example.com",
+    "recipient_phone": "+919876543210",
+    "channel": "both",
+    "category": "MATERNAL_WELLBEING",
+    "title": "\ud83c\udf38 [Mother's Well-being] Rest, Hydration & Sleep Window for Mama",
+    "message_sms": "[NICU Mama Well-being] Baby Your Baby is safely fed and resting! Now it's your turn, Mama: Drink 1 full glass of water, rest your eyes, or take a 45-min restorative nap. Your rest protects your health & breast milk production. You are doing amazing!",
+    "message_html": "<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #fff1f2; padding: 20px; color: #1e293b; }\n  .card { max-width: 580px; margin: auto; background: white; border-radius: 12px; border: 1px solid #fecdd3; overflow: hidden; }\n  .header { background: linear-gradient(135deg, #e11d48, #be123c); color: white; padding: 22px; text-align: center; }\n  .content { padding: 24px; }\n  .box { background: #fff1f2; border-left: 4px solid #e11d48; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }\n  ul { padding-left: 20px; line-height: 1.6; color: #4c0519; }\n  .footer { background: #fff5f5; padding: 14px; text-align: center; font-size: 12px; color: #9f1239; }\n</style>\n</head>\n<body>\n<div class=\"card\">\n  <div class=\"header\">\n    <h2>\ud83c\udf38 Mother's Rest & Well-Being Check</h2>\n    <p>POSTPARTUM MATERNAL CARE \u2022 NURTURING THE CAREGIVER</p>\n  </div>\n  <div class=\"content\">\n    <p>Dear Mama,</p>\n    <div class=\"box\">\n      <strong>Your Rest Target:</strong> Your Baby is fed and safe. Take this window to rest or sleep for 45\u201360 minutes.\n    </div>\n    <h3>Maternal Wellness Self-Care:</h3>\n    <ul>\n      <li><strong>Immediate Hydration:</strong> Drink 250\u2013300 mL of water or nourishing warm fluids right now.</li>\n      <li><strong>Sleep When Baby Sleeps:</strong> Even a 30-minute closed-eye restorative rest resets maternal cortisol and boosts prolactin.</li>\n      <li><strong>Nourishment:</strong> Have a protein-rich snack (nuts, fruit, warm milk).</li>\n      <li><strong>Mental Health:</strong> Caring for a post-NICU infant is intense. Give yourself grace\u2014you are doing extraordinary work!</li>\n    </ul>\n  </div>\n  <div class=\"footer\">NICU HomeCare AI \u2022 Dedicated to Maternal & Infant Health</div>\n</div>\n</body>\n</html>",
+    "status": "SIMULATED",
+    "metadata": {
+      "email_delivery": "SIMULATED",
+      "sms_delivery": "SIMULATED",
+      "details": {
+        "rest_target": "45-60 min restorative rest window & 250 mL hydration",
+        "interval_hours": 3.0
+      }
+    },
+    "_ingested_at": "2026-12-06T12:01:52.284213+00:00",
+    "_layer": "bronze"
+  }
+]

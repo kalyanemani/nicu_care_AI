@@ -138,6 +138,58 @@ class LLMService:
             logging.getLogger("llm_service").warning(f"Gemini API invocation error: {e}")
         return None
 
+    def _call_azure_or_openai(
+        self,
+        prompt: str,
+        system_prompt: Optional[str] = None,
+        model: Optional[str] = None,
+    ) -> Optional[str]:
+        """
+        Invokes Azure OpenAI (when AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY exist)
+        or standard OpenAI API (when OPENAI_API_KEY exists). Uses zero extra SDK dependencies.
+        """
+        azure_endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
+        azure_key = os.getenv("AZURE_OPENAI_API_KEY")
+        azure_deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-4o-mini")
+        azure_api_ver = os.getenv("AZURE_OPENAI_API_VERSION", "2024-06-01")
+        openai_key = os.getenv("OPENAI_API_KEY")
+
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        if azure_endpoint and azure_key:
+            url = (
+                f"{azure_endpoint.rstrip('/')}/openai/deployments/{azure_deployment}"
+                f"/chat/completions?api-version={azure_api_ver}"
+            )
+            headers = {"api-key": azure_key, "Content-Type": "application/json"}
+            payload = {"messages": messages, "temperature": 0.2, "max_tokens": 600}
+            provider = f"AzureOpenAI({azure_deployment})"
+        elif openai_key:
+            target_model = model if (model and model.startswith("gpt-")) else os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/chat/completions"
+            headers = {"Authorization": f"Bearer {openai_key}", "Content-Type": "application/json"}
+            payload = {"model": target_model, "messages": messages, "temperature": 0.2, "max_tokens": 600}
+            provider = f"OpenAI({target_model})"
+        else:
+            return None
+
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=10.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                choices = data.get("choices", [])
+                if choices:
+                    content = choices[0].get("message", {}).get("content")
+                    if content:
+                        log_stage_debug(logger, "LLM_SERVICE", f"{provider} response completed (chars={len(content)})")
+                        return content
+        except Exception as e:
+            log_stage_debug(logger, "LLM_SERVICE", f"{provider} invocation warning: {e}")
+        return None
+
     def generate_chat_response(
         self,
         prompt: str,
@@ -169,6 +221,11 @@ class LLMService:
                 dur = round((time.time() - t0) * 1000.0, 2)
                 log_stage_debug(logger, "LLM_SERVICE", f"Gemini response completed in {dur}ms (chars={len(gemini_result)})")
                 return gemini_result
+
+            # 2. Azure OpenAI / OpenAI API Path (when credentials provided)
+            openai_result = self._call_azure_or_openai(prompt, system_prompt, model=selected_model)
+            if openai_result:
+                return openai_result
 
             is_medgemma = "medgemma" in selected_model.lower()
             options = {

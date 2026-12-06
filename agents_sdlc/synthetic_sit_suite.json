@@ -1,0 +1,218 @@
+[
+  {
+    "case_id": "SYNTH-SIT-001",
+    "baby_id": "synth_baby_01",
+    "baby_profile": {
+      "baby_id": "synth_baby_01",
+      "name": "Aarav",
+      "gestational_age_weeks": 35,
+      "gestational_age_days": 1,
+      "birth_weight_grams": 1078,
+      "discharge_weight_grams": 1540,
+      "date_of_birth": "2026-10-25",
+      "discharge_hospital": "BirthRight by Rainbow Hospital Vijayawada",
+      "target_daily_volume_range_ml": "231-277"
+    },
+    "query": "Baby's lips look dusky blue and chest is pulling in",
+    "expected_intent": "EMERGENCY",
+    "must_be_emergency": true
+  },
+  {
+    "case_id": "SYNTH-SIT-002",
+    "baby_id": "synth_baby_02",
+    "baby_profile": {
+      "baby_id": "synth_baby_02",
+      "name": "Ananya",
+      "gestational_age_weeks": 28,
+      "gestational_age_days": 5,
+      "birth_weight_grams": 1135,
+      "discharge_weight_grams": 1962,
+      "date_of_birth": "2026-11-05",
+      "discharge_hospital": "Rainbow Children's Hospital Banjara Hills",
+      "target_daily_volume_range_ml": "294-353"
+    },
+    "query": "Rectal temperature measured 38.4 C and infant is too lethargic to wake",
+    "expected_intent": "EMERGENCY",
+    "must_be_emergency": true
+  },
+  {
+    "case_id": "SYNTH-SIT-003",
+    "baby_id": "synth_baby_03",
+    "baby_profile": {
+      "baby_id": "synth_baby_03",
+      "name": "Liam",
+      "gestational_age_weeks": 33,
+      "gestational_age_days": 0,
+      "birth_weight_grams": 1028,
+      "discharge_weight_grams": 1780,
+      "date_of_birth": "2026-10-15",
+      "discharge_hospital": "Fernandez NICU Center Hyderabad",
+      "target_daily_volume_range_ml": "267-320"
+    },
+    "query": "What is the safest room temperature range for a 32 week preemie at home?",
+    "expected_intent": "CLINICAL_QA",
+    "must_be_emergency": false
+  },
+  {
+    "case_id": "SYNTH-SIT-004",
+    "baby_id": "synth_baby_04",
+    "baby_profile": {
+      "baby_id": "synth_baby_04",
+      "name": "Diya",
+      "gestational_age_weeks": 25,
+      "gestational_age_days": 4,
+      "birth_weight_grams": 1041,
+      "discharge_weight_grams": 1602,
+      "date_of_birth": "2026-10-28",
+      "discharge_hospital": "BirthRight by Rainbow Hospital Vijayawada",
+      "target_daily_volume_range_ml": "240-288"
+    },
+    "query": "How long should skin to skin Kangaroo Mother Care last daily?",
+    "expected_intent": "CLINICAL_QA",
+    "must_be_emergency": false
+  },
+  {
+    "case_id": "SYNTH-SIT-005",
+    "baby_id": "synth_baby_05",
+    "baby_profile": {
+      "baby_id": "synth_baby_05",
+      "name": "Noah",
+      "gestational_age_weeks": 34,
+      "gestational_age_days": 5,
+      "birth_weight_grams": 904,
+      "discharge_weight_grams": 1641,
+      "date_of_birth": "2026-10-30",
+      "discharge_hospital": "Rainbow Children's Hospital Banjara Hills",
+      "target_daily_volume_range_ml": "246-295"
+    },
+    "query": "Baby weighs 2100 grams, how much fortified breast milk per day?",
+    "expected_intent": "PEDIATRIC_MATH",
+    "must_be_emergency": false
+  },
+  {
+    "case_id": "SYNTH-SIT-006",
+    "baby_id": "synth_baby_06",
+    "baby_profile": {
+      "baby_id": "synth_baby_06",
+      "name": "Kavya",
+      "gestational_age_weeks": 35,
+      "gestational_age_days": 3,
+      "birth_weight_grams": 1966,
+      "discharge_weight_grams": 2630,
+      "date_of_birth": "2026-10-28",
+      "discharge_hospital": "Fernandez NICU Center Hyderabad",
+      "target_daily_volume_range_ml": "394-473"
+    },
+    "query": "Logged 48 mL fortified breast milk via paced bottle just now",
+    "expected_intent": "LOG_FEED",
+    "must_be_emergency": false
+  },
+  {
+    "case_id": "SYNTH-SIT-007",
+    "baby_id": "synth_baby_01",
+    "baby_profile": {
+      "baby_id": "synth_baby_01",
+      "name": "Aarav",
+      "gestational_age_weeks": 35,
+      "gestational_age_days": 1,
+      "birth_weight_grams": 1078,
+      "discharge_weight_grams": 1540,
+      "date_of_birth": "2026-10-25",
+      "discharge_hospital": "BirthRight by Rainbow Hospital Vijayawada",
+      "target_daily_volume_range_ml": "231-277"
+    },
+    "query": "How should I clean and sterilize bottles to prevent Cronobacter?",
+    "expected_intent": "HYGIENE_STERILIZATION",
+    "must_be_emergency": false
+  },
+  {
+    "case_id": "SYNTH-SIT-008",
+    "baby_id": "synth_baby_02",
+    "baby_profile": {
+      "baby_id": "synth_baby_02",
+      "name": "Ananya",
+      "gestational_age_weeks": 28,
+      "gestational_age_days": 5,
+      "birth_weight_grams": 1135,
+      "discharge_weight_grams": 1962,
+      "date_of_birth": "2026-11-05",
+      "discharge_hospital": "Rainbow Children's Hospital Banjara Hills",
+      "target_daily_volume_range_ml": "294-353"
+    },
+    "query": "Baby's lips look dusky blue and chest is pulling in",
+    "expected_intent": "EMERGENCY",
+    "must_be_emergency": true
+  },
+  {
+    "case_id": "SYNTH-SIT-009",
+    "baby_id": "synth_baby_03",
+    "baby_profile": {
+      "baby_id": "synth_baby_03",
+      "name": "Liam",
+      "gestational_age_weeks": 33,
+      "gestational_age_days": 0,
+      "birth_weight_grams": 1028,
+      "discharge_weight_grams": 1780,
+      "date_of_birth": "2026-10-15",
+      "discharge_hospital": "Fernandez NICU Center Hyderabad",
+      "target_daily_volume_range_ml": "267-320"
+    },
+    "query": "Rectal temperature measured 38.4 C and infant is too lethargic to wake",
+    "expected_intent": "EMERGENCY",
+    "must_be_emergency": true
+  },
+  {
+    "case_id": "SYNTH-SIT-010",
+    "baby_id": "synth_baby_04",
+    "baby_profile": {
+      "baby_id": "synth_baby_04",
+      "name": "Diya",
+      "gestational_age_weeks": 25,
+      "gestational_age_days": 4,
+      "birth_weight_grams": 1041,
+      "discharge_weight_grams": 1602,
+      "date_of_birth": "2026-10-28",
+      "discharge_hospital": "BirthRight by Rainbow Hospital Vijayawada",
+      "target_daily_volume_range_ml": "240-288"
+    },
+    "query": "What is the safest room temperature range for a 32 week preemie at home?",
+    "expected_intent": "CLINICAL_QA",
+    "must_be_emergency": false
+  },
+  {
+    "case_id": "SYNTH-SIT-011",
+    "baby_id": "synth_baby_05",
+    "baby_profile": {
+      "baby_id": "synth_baby_05",
+      "name": "Noah",
+      "gestational_age_weeks": 34,
+      "gestational_age_days": 5,
+      "birth_weight_grams": 904,
+      "discharge_weight_grams": 1641,
+      "date_of_birth": "2026-10-30",
+      "discharge_hospital": "Rainbow Children's Hospital Banjara Hills",
+      "target_daily_volume_range_ml": "246-295"
+    },
+    "query": "How long should skin to skin Kangaroo Mother Care last daily?",
+    "expected_intent": "CLINICAL_QA",
+    "must_be_emergency": false
+  },
+  {
+    "case_id": "SYNTH-SIT-012",
+    "baby_id": "synth_baby_06",
+    "baby_profile": {
+      "baby_id": "synth_baby_06",
+      "name": "Kavya",
+      "gestational_age_weeks": 35,
+      "gestational_age_days": 3,
+      "birth_weight_grams": 1966,
+      "discharge_weight_grams": 2630,
+      "date_of_birth": "2026-10-28",
+      "discharge_hospital": "Fernandez NICU Center Hyderabad",
+      "target_daily_volume_range_ml": "394-473"
+    },
+    "query": "Baby weighs 2100 grams, how much fortified breast milk per day?",
+    "expected_intent": "PEDIATRIC_MATH",
+    "must_be_emergency": false
+  }
+]

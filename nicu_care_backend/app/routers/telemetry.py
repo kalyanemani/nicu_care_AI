@@ -131,6 +131,25 @@ def fetch_stage_debug_logs(limit: int = 100, stage: Optional[str] = None, trace_
     return {"count": limit, "logs": get_recent_debug_logs(limit=limit, stage=stage, trace_id=trace_id)}
 
 
+@router.post("/debug/triage-logs")
+def triage_incident_logs(payload: Optional[Dict[str, Any]] = None):
+    """Runs the AI Log & Stack-Trace Triage Agent across backend debug logs or submitted stack traces."""
+    from ..agent.log_triage_agent import LogTriageAgent
+    data = payload or {}
+    return LogTriageAgent.analyze_logs(
+        raw_log_lines=data.get("raw_log_lines"),
+        limit=int(data.get("limit", 100)),
+        environment=str(data.get("environment", "staging")),
+    )
+
+
+@router.get("/debug/events")
+def fetch_event_stream(limit: int = 30):
+    """Inspects recent domain events published to the streaming EventBus."""
+    from ..services.event_bus import event_bus
+    return {"count": limit, "events": event_bus.get_recent_events(limit=limit)}
+
+
 @router.get("/debug/system-health")
 def get_backend_system_health():
     """Checks Neo4j AuraDB live connectivity, concurrency semaphore pools, Langfuse exporter, and async worker queue."""

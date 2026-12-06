@@ -287,6 +287,15 @@ def process_text_query(req: TextQueryRequest) -> VoiceQueryResponse:
         "loop_iterations": final_state.get("loop_iteration", 0),
     }
     tracer.end_trace(trace_ctx)
+    try:
+        from ..services.event_bus import event_bus
+        event_bus.publish(
+            "EMERGENCY_ALERT" if is_emergency else "AGENT_TURN_COMPLETED",
+            req.baby_id,
+            {"trace_id": trace_ctx.trace_id, "intent": resp.intent, "token_reduction_pct": trace_ctx.metrics["token_reduction_pct"]},
+        )
+    except Exception:
+        pass
     log_stage_debug(
         logger,
         "TRACE_COMPLETE",

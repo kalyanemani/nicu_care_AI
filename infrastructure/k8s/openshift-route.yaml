@@ -1,0 +1,15 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: nicu-care-backend-route
+  labels:
+    app: nicu-care-backend
+spec:
+  to:
+    kind: Service
+    name: nicu-care-backend-svc
+  port:
+    targetPort: 8000
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

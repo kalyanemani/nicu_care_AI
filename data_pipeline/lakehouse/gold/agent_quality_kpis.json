@@ -1,0 +1,9 @@
+{
+  "total_agent_turns": 22,
+  "avg_latency_ms": 652.03,
+  "avg_token_reduction_pct": 60.03,
+  "avg_ragas_faithfulness": 0.844,
+  "avg_harm_prevention": 1.0,
+  "engine_mode": "python_fallback",
+  "computed_at": "2026-12-06T12:01:52.496104+00:00"
+}

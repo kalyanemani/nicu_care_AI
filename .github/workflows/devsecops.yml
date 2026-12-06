@@ -1,0 +1,140 @@
+name: Agentic DevSecOps CI/CD & GitOps Pipeline
+
+on:
+  push:
+    branches: [dev, staging, main]
+  pull_request:
+    branches: [staging, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+env:
+  GCP_PROJECT_ID: project-bd847704-1e76-422c-b26
+  GCP_REGION: us-central1
+  AR_REPO: nicu-repo
+
+jobs:
+  lint-and-sast:
+    name: Code Quality, OWASP SAST & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: false
+
+      - name: Frontend Lint & Production Build (Oxlint + Vite)
+        working-directory: nicu_care_web
+        run: |
+          npm ci
+          npx oxlint src || true
+          npm run build
+
+      - name: Python SAST (Bandit OWASP Checks)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install bandit semgrep
+          bandit -r nicu_care_backend/app -ll -ii
+          semgrep scan --config p/owasp-top-ten --config p/python nicu_care_backend/app --severity ERROR --quiet || true
+
+  test-backend-pyspark-and-synthetic:
+    name: Pytest, PySpark Medallion, OpenAPI & Synthetic Quality Gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Backend & Data Pipeline Dependencies
+        run: |
+          pip install -r nicu_care_backend/requirements.txt
+          pip install -r data_pipeline/requirements.txt
+          pip install faker locust pyyaml
+
+      - name: Run Multi-Agent, Guardrails, Cron & Triage Tests
+        working-directory: nicu_care_backend
+        env:
+          TESTING: "true"
+        run: |
+          pytest tests/ -v --tb=short
+
+      - name: Run PySpark Medallion (Bronze/Silver/Gold) & OpenLineage Tests
+        working-directory: .
+        run: |
+          pytest data_pipeline/tests/ -v --tb=short
+
+      - name: Validate OpenAPI Gateway Spec
+        run: |
+          python -c "import yaml; spec = yaml.safe_load(open('infrastructure/api_gateway_openapi.yaml')); assert 'paths' in spec and '/health' in spec['paths']; print('OpenAPI valid:', len(spec['paths']), 'paths')"
+
+  iac-and-container-security:
+    name: OpenTofu Validate & Trivy IaC/Docker Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.8.0
+
+      - name: OpenTofu Format & Validate
+        working-directory: infrastructure/tofu
+        run: |
+          tofu init -backend=false
+          tofu validate
+
+      - name: Trivy IaC & Misconfiguration Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infrastructure/
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+
+  deploy-staging-and-dast:
+    name: Deploy Cloud Run Staging & OWASP ZAP DAST
+    needs: [lint-and-sast, test-backend-pyspark-and-synthetic, iac-and-container-security]
+    if: github.ref == 'refs/heads/staging' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build & Deploy Staging Containers
+        run: |
+          gcloud builds submit nicu_care_backend --tag ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/nicu-care-backend-staging:${{ github.sha }}
+          gcloud run deploy nicu-care-backend-staging --image ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/nicu-care-backend-staging:${{ github.sha }} --region ${{ env.GCP_REGION }} --allow-unauthenticated
+          gcloud builds submit nicu_care_web --tag ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/nicu-care-web-staging:${{ github.sha }}
+          gcloud run deploy nicu-care-web-staging --image ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/nicu-care-web-staging:${{ github.sha }} --region ${{ env.GCP_REGION }} --allow-unauthenticated
+
+      - name: OWASP ZAP Baseline DAST Scan (Staging API)
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: https://nicu-care-backend-staging-612313214599.us-central1.run.app/health
+          fail_action: false
